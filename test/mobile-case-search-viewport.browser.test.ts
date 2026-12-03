@@ -121,11 +121,68 @@ describe('mobile case search with the keyboard visible (#12)', () => {
             (window as any).chosenCase = name;
           };
         });
-        await page.locator('.mobile-case-item:not([hidden])').click();
+        await page.locator('#mobileCaseSearch').press('Enter');
         expect(await page.evaluate(() => (window as any).chosenCase)).toBe('buildmesh');
       } finally {
         await page.close();
       }
     });
   }
+  it('opens an existing case by touch and saves the edit through the mobile header (#322)', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const base = `http://127.0.0.1:${server.boundPort}`;
+      const created = await page.request.post(`${base}/api/cases`, { data: { name: 'mobile-edit-fixture' } });
+      expect(await created.json()).toMatchObject({ success: true });
+
+      await page.goto(base, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll('#quickStartCase option')].some(
+          (option) => (option as HTMLOptionElement).value === 'mobile-edit-fixture'
+        )
+      );
+      await page.waitForTimeout(3500);
+      const pickerButton = page.locator('.btn-case-mobile');
+      const picker = page.locator('#mobileCasePickerModal');
+      const editor = page.locator('#createCaseModal');
+      const search = picker.locator('#mobileCaseSearch');
+      const selectedCase = await page.locator('#quickStartCase').inputValue();
+      await pickerButton.tap();
+      await search.fill('mobile-edit-fixture');
+
+      const edit = picker.getByRole('button', { name: 'Edit case mobile-edit-fixture' });
+      expect(await edit.boundingBox()).toMatchObject({ width: 44, height: 44 });
+      await edit.tap();
+      expect(await picker.isVisible()).toBe(false);
+      expect(await editor.isVisible()).toBe(true);
+      expect(await editor.locator('#caseModalTitle').textContent()).toBe('Edit Case');
+      expect(await page.locator('#quickStartCase').inputValue()).toBe(selectedCase);
+      expect(await editor.locator('#newCaseName').inputValue()).toBe('mobile-edit-fixture');
+      await expect.poll(() => editor.locator('#caseEditDefaultGroup').isEnabled()).toBe(true);
+      if (process.env.UI_SCREENSHOT_DIR)
+        await page.screenshot({ path: `${process.env.UI_SCREENSHOT_DIR}/mobile-case-edit.png` });
+
+      await editor.locator('#newCaseName').fill('mobile-edit-saved');
+      const [saved] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.url().endsWith('/api/cases/mobile-edit-fixture') && response.request().method() === 'PUT'
+        ),
+        editor.getByRole('button', { name: 'Save', exact: true }).tap(),
+      ]);
+      expect(await saved.json()).toMatchObject({ success: true });
+      await expect.poll(() => editor.isVisible()).toBe(false);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll('#quickStartCase option')].some(
+          (option) => (option as HTMLOptionElement).value === 'mobile-edit-saved'
+        )
+      );
+      await pickerButton.tap();
+      await picker.getByRole('button', { name: 'Edit case mobile-edit-saved' }).tap();
+      expect(await editor.locator('#newCaseName').inputValue()).toBe('mobile-edit-saved');
+    } finally {
+      await page.close();
+    }
+  });
 });
