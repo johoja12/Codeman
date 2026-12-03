@@ -7076,30 +7076,41 @@ Object.assign(CodemanApp.prototype, {
     // Build case list HTML
     let html = '';
     const allCases = this.getCasePickerOptions();
+    const editableCases = new Set((this.cases || []).map(c => c.name));
 
     for (const c of allCases) {
       const isSelected = c.name === currentCase;
+      const name = escapeHtml(JSON.stringify(c.name));
+      const label = escapeHtml(c.label);
       html += `
-        <button class="mobile-case-item ${isSelected ? 'selected' : ''}"
-                data-search="${escapeHtml(`${c.label} ${c.name}`.toLowerCase())}"
-                onclick="app.selectMobileCase(${escapeHtml(JSON.stringify(c.name))})">
-          <span class="mobile-case-item-icon">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+        <div class="mobile-case-item ${isSelected ? 'selected' : ''}"
+             data-search="${escapeHtml(`${c.label} ${c.name}`.toLowerCase())}">
+          <button type="button" class="mobile-case-item-select" onclick="app.selectMobileCase(${name})">
+            <span class="mobile-case-item-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+              </svg>
+            </span>
+            <span class="mobile-case-item-name">${label}</span>
+            <span class="mobile-case-item-check">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                <polyline points="20 6 9 17 4 12"/>
+              </svg>
+            </span>
+          </button>
+          ${editableCases.has(c.name) ? `<button type="button" class="mobile-case-item-action" onclick="app.editCaseFromMobile(${name})"
+                  aria-label="Edit case ${label}" title="Edit case">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="m16 3 5 5-12 12-6 1 1-6zM14 5l5 5"/>
             </svg>
-          </span>
-          <span class="mobile-case-item-name">${escapeHtml(c.label)}</span>
-          <span class="mobile-case-item-delete" onclick="event.stopPropagation(); app.deleteCaseMobile(${escapeHtml(JSON.stringify(c.name))})" title="Delete">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          </button>` : ''}
+          <button type="button" class="mobile-case-item-action mobile-case-item-delete" onclick="app.deleteCaseMobile(${name})"
+                  aria-label="Delete case ${label}" title="Delete case">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
             </svg>
-          </span>
-          <span class="mobile-case-item-check">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-              <polyline points="20 6 9 17 4 12"/>
-            </svg>
-          </span>
-        </button>
+          </button>
+        </div>
       `;
     }
 
@@ -7154,7 +7165,7 @@ Object.assign(CodemanApp.prototype, {
     if (event.key === 'Enter') {
       event.preventDefault();
       const visible = [...document.querySelectorAll('#mobileCaseList .mobile-case-item:not([hidden])')];
-      if (visible.length === 1) visible[0].click();
+      if (visible.length === 1) visible[0].querySelector('.mobile-case-item-select').click();
     } else if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -7169,6 +7180,12 @@ Object.assign(CodemanApp.prototype, {
 
   closeMobileCasePicker() {
     document.getElementById('mobileCasePickerModal').classList.remove('active');
+  },
+
+  editCaseFromMobile(name) {
+    document.getElementById('mobileCaseSearch')?.blur();
+    this.closeMobileCasePicker();
+    return this.editCase(name);
   },
 
   selectMobileCase(caseName) {
