@@ -30,8 +30,9 @@ export type EngineValue =
   | 'muxName'
   | 'effortLevel'
   | 'effortSettingsJson'
-  /** The Discord bridge's startup hint, passed to Claude as `--append-system-prompt`. */
+  /** Claude's launch-time shared instructions and Discord startup hint. */
   | 'appendSystemPrompt'
+  | 'codexInstructionsConfig'
   /** `sessionId` prefixed `codeman_<id>` — codex's unique per-pane rollout originator. */
   | 'codemanPrefixedSessionId'
   /**
@@ -782,6 +783,8 @@ export interface CliCapabilities {
   launchDefaults?: Record<string, LaunchDefaultSettingKey>;
   /** A verified native settings/composer protocol; absent means unsupported, never guessed from the CLI ID. */
   nativeSettingsProfile?: NativeSettingsProfileName;
+  /** Native launch argument for shared guidance, alongside the CLI's own project instructions. */
+  sharedInstructions?: 'append-system-prompt' | 'developer-instructions';
   /**
    * Params a non-granted multi-user owner may not set freely, and what they are forced to.
    * Data-driven so a CUSTOM CLI's bypass flag is clampable exactly like codex's.

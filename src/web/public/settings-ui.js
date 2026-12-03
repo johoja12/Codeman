@@ -514,6 +514,7 @@ Object.assign(CodemanApp.prototype, {
     const settings = this.loadAppSettingsFromStorage();
     document.getElementById('appSettingsDisplayName').value = settings.displayName || 'Codeman';
     document.getElementById('appSettingsLanguage').value = settings.language === 'zh-CN' ? 'zh-CN' : 'en';
+    document.getElementById('appSettingsSharedAgentInstructions').value = settings.sharedAgentInstructions || '';
     document.getElementById('appSettingsClaudeMdPath').value = settings.defaultClaudeMdPath || '';
     document.getElementById('appSettingsDefaultDir').value = settings.defaultWorkingDir || '';
     // Use device-aware defaults for display settings (mobile has different defaults)
@@ -3351,6 +3352,7 @@ Object.assign(CodemanApp.prototype, {
       language: window.CodemanI18n?.normalizeLanguage(
         document.getElementById('appSettingsLanguage').value
       ) || 'en',
+      sharedAgentInstructions: document.getElementById('appSettingsSharedAgentInstructions').value,
       defaultClaudeMdPath: document.getElementById('appSettingsClaudeMdPath').value.trim(),
       defaultWorkingDir: document.getElementById('appSettingsDefaultDir').value.trim(),
       ralphTrackerEnabled: document.getElementById('appSettingsRalphEnabled').checked,

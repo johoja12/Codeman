@@ -22,6 +22,7 @@
  */
 
 import { EventEmitter } from 'node:events';
+import { readSharedAgentInstructions, sharedAgentInstructionsArgs } from './agent-instructions.js';
 import { SameTurnRead } from './same-turn-read.js';
 import { TmuxCaptureBatcher } from './tmux-capture-batcher.js';
 import { collectDescendants, descendantsInPaneGroup } from './proc-tree.js';
@@ -1573,6 +1574,7 @@ export function decideIdleCompactionOptOut(o: {
 export function buildSpawnCommand(options: {
   mode: SessionMode;
   sessionId: string;
+  sharedAgentInstructions?: string;
   model?: string;
   claudeMode?: ClaudeMode;
   allowedTools?: string;
@@ -1871,6 +1873,7 @@ export function buildRemoteLaunchCommand(options: {
   mode: SessionMode;
   remote: SessionRemote;
   sessionId: string;
+  sharedAgentInstructions?: string;
   codexConfig?: CodexConfig;
   openCodeConfig?: OpenCodeConfig;
   geminiConfig?: GeminiConfig;
@@ -1932,6 +1935,7 @@ export function buildRemoteLaunchCommand(options: {
   const perSessionRemote = renderRemoteCliCommand(mode, {
     mode,
     sessionId,
+    sharedAgentInstructions: options.sharedAgentInstructions,
     codexConfig,
     openCodeConfig,
     geminiConfig,
@@ -1959,7 +1963,7 @@ export function buildRemoteLaunchCommand(options: {
     // `commands.claude` override stays authoritative (admin's explicit
     // choice) and skips this entirely.
     const permFlags = buildClaudePermissionFlags(claudeMode, allowedTools);
-    const cmd = `claude${permFlags}`;
+    const cmd = `claude${permFlags}${sharedInstructionsFlags(mode, options.sharedAgentInstructions)}`;
     // Defense in depth, mirroring claudeDockerPaneCommand's own belt-and-braces check:
     // sessionId is server-minted and always safe in practice, but this command is built
     // as a single shellescaped string and then executed as shell code on the remote
@@ -2163,6 +2167,7 @@ function buildRemoteSessionCommand(
     geminiConfig?: GeminiConfig;
     antigravityConfig?: AntigravityConfig;
     historyLimit?: number;
+    sharedAgentInstructions?: string;
     claudeMode?: ClaudeMode;
     allowedTools?: string;
     /** OMP only — resume/continue overrides for the remote omp relaunch (dead-pane respawn). */
@@ -2187,6 +2192,7 @@ function buildRemoteSessionCommand(
     claudeMode: options.claudeMode,
     allowedTools: options.allowedTools,
     historyLimit: options.historyLimit,
+    sharedAgentInstructions: options.sharedAgentInstructions,
     ompConfig: options.ompConfig,
     resumeSessionId: options.resumeSessionId,
     remoteResumeOnly: options.remoteResumeOnly,
@@ -2262,12 +2268,20 @@ function claudeDockerPaneCommand(modeCommand: string, sessionId: string, resumeI
   return `${cmd} --session-id ${cid} || ${cmd} --resume ${cid}`;
 }
 
+/** Add the native instruction arguments before the built-in command's resume arguments. */
+function sharedInstructionsFlags(mode: SessionMode, instructions?: string): string {
+  return sharedAgentInstructionsArgs(mode, instructions)
+    .map((arg) => ` ${shellescape(arg)}`)
+    .join('');
+}
+
 /** Fully-resolved inputs for buildDockerLaunchCommand (pure). */
 export interface DockerLaunchOptions {
   mode: SessionMode;
   docker: SessionDocker;
   sessionId: string;
   resumeSessionId?: string;
+  sharedAgentInstructions?: string;
   createContext: DockerCreateContext;
   /** exec-time inline env (non-secret): TERM, COLORTERM, CODEMAN_SESSION_ID, CODEMAN_MUX */
   execEnv: Record<string, string>;
@@ -2337,8 +2351,11 @@ export function buildDockerLaunchCommand(opts: DockerLaunchOptions): string {
   const dkrName = dockerTmuxSessionName(sessionId);
   const sid = sessionId.slice(0, 8);
 
+  const override = docker.commands?.[mode as DockerCommandMode];
   let modeCommand =
-    docker.commands?.[mode as DockerCommandMode] || defaultDockerCommandForMode(mode, !!docker.runsAsRoot);
+    override ||
+    defaultDockerCommandForMode(mode, !!docker.runsAsRoot) +
+      sharedInstructionsFlags(mode, opts.sharedAgentInstructions);
   if (mode === 'claude') {
     modeCommand = claudeDockerPaneCommand(modeCommand, sessionId, resumeSessionId);
   } else if (resumeSessionId) {
@@ -3347,6 +3364,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
     // can wrap it. Only worth discovering when we're actually injecting.
     const userStatusLineCommand = statusLineCommand ? await findEffectiveUserStatusLineCommand(workingDir) : undefined;
 
+    const sharedAgentInstructions = adopt ? undefined : await readSharedAgentInstructions(mode);
     if (local && mode === 'codex') await reconcileCodexHeadroomPatch();
     const headroomClaudeUrl = local ? await resolveHeadroomClaudeBaseUrl(mode) : undefined;
     const headroomRouted = local
@@ -3389,6 +3407,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
                 statusLineCommand,
                 idleCompactionOff,
                 sessionName: cliName ?? name,
+                sharedAgentInstructions,
               });
               const exactCommand = mode === 'codex' && Boolean(codexConfig?.baseCommand?.trim());
               const cmd = exactCommand ? baseCmd : wrapSpawnCommandWithNice(baseCmd, niceConfig || DEFAULT_NICE_CONFIG);
@@ -3410,12 +3429,17 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
                     claudeMode,
                     allowedTools,
                     historyLimit,
+                    sharedAgentInstructions,
                     ompConfig,
                     resumeSessionId,
                   })
               : undefined,
             docker: docker
-              ? () => buildDockerLaunchCommand(resolveDockerLaunchOptions(mode, docker, sessionId, resumeSessionId))
+              ? () =>
+                  buildDockerLaunchCommand({
+                    ...resolveDockerLaunchOptions(mode, docker, sessionId, resumeSessionId),
+                    sharedAgentInstructions,
+                  })
               : undefined,
           });
 
@@ -3700,6 +3724,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
     const idleCompactionOff = await this._resolveIdleCompactionOptOut(mode, statusLine, keepWarm, spawnedByAgent);
     const userStatusLineCommand = statusLineCommand ? await findEffectiveUserStatusLineCommand(workingDir) : undefined;
 
+    const sharedAgentInstructions = adopt ? undefined : await readSharedAgentInstructions(mode);
     if (local && mode === 'codex') await reconcileCodexHeadroomPatch();
     const headroomClaudeUrl = local ? await resolveHeadroomClaudeBaseUrl(mode) : undefined;
     const headroomRouted = local
@@ -3738,6 +3763,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
               statusLineCommand,
               idleCompactionOff,
               sessionName: cliName,
+              sharedAgentInstructions,
             });
             const exactCommand = mode === 'codex' && Boolean(codexConfig?.baseCommand?.trim());
             const wrapped = exactCommand
@@ -3761,13 +3787,18 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
                   claudeMode,
                   allowedTools,
                   historyLimit,
+                  sharedAgentInstructions,
                   ompConfig,
                   resumeSessionId,
                   remoteResumeOnly: options.remoteResumeOnly,
                 })
             : undefined,
           docker: docker
-            ? () => buildDockerLaunchCommand(resolveDockerLaunchOptions(mode, docker, sessionId, resumeSessionId))
+            ? () =>
+                buildDockerLaunchCommand({
+                  ...resolveDockerLaunchOptions(mode, docker, sessionId, resumeSessionId),
+                  sharedAgentInstructions,
+                })
             : undefined,
         });
 

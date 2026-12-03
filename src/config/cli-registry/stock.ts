@@ -244,6 +244,7 @@ const CLAUDE: CliEntry = {
   },
   capabilities: {
     nativeSettingsProfile: 'claude-tui',
+    sharedInstructions: 'append-system-prompt',
     // COD-101 checkpoint automation reads claude's `❯` composer and its animated working line
     // (`✻ Actualizing… (13m 23s · …)`). directPtyPromptTransition: claude is the only CLI
     // Codeman ever runs WITHOUT tmux, so it is the only one with a frameless readiness path.
@@ -661,6 +662,7 @@ const CODEX: CliEntry = {
       hookTrust: { type: 'bool' },
       networkAccess: { type: 'bool' },
       animations: { type: 'bool' },
+      sharedInstructions: { type: 'engine', source: 'codexInstructionsConfig' },
       // `model-plain-colon`, not `model`: the custom-model feature forces the selected id
       // onto this param (`launchModel: '{modelId}'` below), and Ollama-style ids carry a
       // `:` (`qwen3:32b`). A leading alphanumeric still keeps `--yolo` from riding a flag.
@@ -708,6 +710,12 @@ const CODEX: CliEntry = {
           },
           { flag: '--config', value: 'tui.animations=true', when: { param: 'animations', is: true } },
           { flag: '--config', value: 'tui.animations=false', when: { param: 'animations', is: false } },
+          {
+            flag: '--config',
+            valueFrom: 'sharedInstructions',
+            quote: 'single',
+            when: { param: 'sharedInstructions', state: 'set' },
+          },
           { flag: '--model', valueFrom: 'model', when: { param: 'model', state: 'set' } },
           // One literal per level: an argv token cannot splice a value into a literal, and
           // `model_reasoning_effort=<level>` is a single `--config` value. The enum above is
@@ -747,6 +755,7 @@ const CODEX: CliEntry = {
   },
   capabilities: {
     nativeSettingsProfile: 'codex-tui',
+    sharedInstructions: 'developer-instructions',
     // COD-101 checkpoint automation reads codex's `›` composer and its `Working (2s • esc to
     // interrupt)` line. No directPtyPromptTransition: codex requires tmux, so a frame is
     // always available and there is no frameless fallback to declare.
