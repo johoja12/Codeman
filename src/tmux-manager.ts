@@ -3223,12 +3223,11 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
     muxName: string,
     sessionId: string,
     mode: SessionMode,
-    options: Record<string, unknown>
+    legacyConfig: Record<string, unknown> | undefined
   ): Promise<void> {
     const entry = getCli(mode);
     if (!entry) return;
     const tmuxCmd = this.tmux();
-    const legacyConfig = legacyConfigForMode(mode, options);
 
     for (const { key, value } of planCliEnvSetenv(entry, legacyConfig)) {
       await setTmuxEnvVar(tmuxCmd, muxName, key, value);
@@ -3547,11 +3546,11 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
 
       // Per-CLI env: API keys, config blobs, config-sourced vars, status bridges. All of
       // it is registry data, so this is one unconditional call rather than a per-mode ladder.
-      this._configureCliEnv(
+      await this._configureCliEnv(
         muxName,
         sessionId,
         mode,
-        legacyConfigForMode(mode, options as unknown as Record<string, unknown>) ?? {}
+        legacyConfigForMode(mode, options as unknown as Record<string, unknown>)
       );
       this._configureStatusLineUserCommand(muxName, userStatusLineCommand);
 
@@ -3862,11 +3861,11 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
 
     try {
       // Same per-CLI env setup as createSession, re-applied so the respawned pane inherits it.
-      this._configureCliEnv(
+      await this._configureCliEnv(
         muxName,
         sessionId,
         mode,
-        legacyConfigForMode(mode, options as unknown as Record<string, unknown>) ?? {}
+        legacyConfigForMode(mode, options as unknown as Record<string, unknown>)
       );
       this._configureStatusLineUserCommand(muxName, userStatusLineCommand);
 
