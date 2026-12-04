@@ -1,3 +1,4 @@
+import { readSharedAgentInstructions, sharedAgentInstructionsArgs } from './agent-instructions.js';
 import { nativeModelComposerReady, nativeCodexStatusComposerReady } from './native-composer-ready.js';
 /**
  * @fileoverview Core PTY session wrapper for Claude CLI interactions.
@@ -4594,6 +4595,7 @@ export class Session extends EventEmitter {
           getClaudeCliVersion(),
           this._advisorModel
         );
+        args.push(...sharedAgentInstructionsArgs('claude', await readSharedAgentInstructions('claude')));
         this.ptyProcess = spawnPtyWithHelperRepair(() =>
           pty.spawn(getClaudeBinaryPath(), args, {
             name: 'xterm-256color',
@@ -5745,6 +5747,7 @@ export class Session extends EventEmitter {
   ): Promise<{ result: string; cost: number }> {
     // ⚠️ A one-shot `claude -p` is a new local process in `/tmp`, never the agent in that pane.
     if (this._adopt) throw new Error('One-shot prompts are not available for adopted sessions');
+    const sharedArgs = sharedAgentInstructionsArgs('claude', await readSharedAgentInstructions('claude'));
     if (this.guardedInputHeld) {
       this._guardedInputRevision++;
       throw new Error('Guarded submission in progress');
@@ -5772,6 +5775,8 @@ export class Session extends EventEmitter {
         );
 
         const args = buildPromptArgs(prompt, model, this._claudeMode, this._allowedTools);
+        // buildPromptArgs ends with the positional prompt argument.
+        args.splice(args.length - 1, 0, ...sharedArgs);
 
         try {
           this.ptyProcess = spawnPtyWithHelperRepair(() =>

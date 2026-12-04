@@ -8,6 +8,7 @@
  */
 
 import { z } from 'zod';
+import { MAX_SHARED_AGENT_INSTRUCTIONS_LENGTH, isValidSharedAgentInstructions } from '../agent-instructions.js';
 import { SAFE_PATH_PATTERN, isSafePushEndpoint } from '../utils/index.js';
 import { isValidWebviewUrl } from './webview-proxy.js';
 import { isBlockedWebviewUrl } from './webview-egress-policy.js';
@@ -1606,6 +1607,11 @@ export const SettingsUpdateSchema = z
           }),
         'Display name must not contain control characters'
       )
+      .optional(),
+    sharedAgentInstructions: z
+      .string()
+      .max(MAX_SHARED_AGENT_INSTRUCTIONS_LENGTH)
+      .refine(isValidSharedAgentInstructions, 'Instructions contain unsupported characters')
       .optional(),
     // Paths
     defaultClaudeMdPath: z.string().max(500).optional(),

@@ -22,6 +22,11 @@
  */
 
 import { EventEmitter } from 'node:events';
+import {
+  readSharedAgentInstructions,
+  sharedAgentInstructionsArgs,
+  sharedAgentInstructionsForPrompt,
+} from './agent-instructions.js';
 import { SameTurnRead } from './same-turn-read.js';
 import { TmuxCaptureBatcher } from './tmux-capture-batcher.js';
 import { collectDescendants, descendantsInPaneGroup } from './proc-tree.js';
@@ -1573,6 +1578,7 @@ export function decideIdleCompactionOptOut(o: {
 export function buildSpawnCommand(options: {
   mode: SessionMode;
   sessionId: string;
+  sharedAgentInstructions?: string;
   model?: string;
   claudeMode?: ClaudeMode;
   allowedTools?: string;
@@ -1726,6 +1732,49 @@ function buildLocalAgentExecCommand(mode: SessionMode, command: string): string 
   return `exec ${command}`;
 }
 
+// OpenCode natively combines its config instruction files with project AGENTS.md.
+// Create those files on the host where the CLI runs, with a lifetime matching the launch.
+const OPENCODE_INSTRUCTIONS_WRAPPER = String.raw`
+if [ -n "$OPENCODE_CONFIG" ] && [ -n "$OPENCODE_CONFIG_CONTENT" ]; then
+  printf '%s\n' 'Codeman: shared instructions skipped because both OpenCode config overrides are set.' >&2
+  exec sh -c "$1"
+fi
+if ! instruction_dir=$(mktemp -d /tmp/codeman-opencode.XXXXXXXX); then
+  printf '%s\n' 'Codeman: could not prepare shared instructions for OpenCode.' >&2
+  exec sh -c "$1"
+fi
+cleanup() {
+  rm -f "$instruction_dir/instructions.md" "$instruction_dir/opencode.json"
+  rmdir "$instruction_dir"
+}
+trap cleanup 0
+instructions_config=$(printf '{"instructions":["%s/instructions.md"]}' "$instruction_dir")
+if printf '%b' "$2" >"$instruction_dir/instructions.md"; then
+  if [ -n "$OPENCODE_CONFIG" ]; then
+    export OPENCODE_CONFIG_CONTENT="$instructions_config"
+    sh -c "$1"
+    exit $?
+  fi
+  if printf '%s\n' "$instructions_config" >"$instruction_dir/opencode.json"; then
+    export OPENCODE_CONFIG="$instruction_dir/opencode.json"
+    sh -c "$1"
+    exit $?
+  fi
+fi
+printf '%s\n' 'Codeman: could not write shared instructions for OpenCode.' >&2
+cleanup
+trap - 0
+exec sh -c "$1"
+`.trim();
+
+function wrapOpenCodeSharedInstructions(mode: SessionMode, command: string, instructions?: string): string {
+  if (!instructions || getCli(mode)?.capabilities.sharedInstructions !== 'opencode-config') return command;
+  const prompt = sharedAgentInstructionsForPrompt(instructions)!;
+  // Octal keeps arbitrary Markdown literal through the SSH, Docker and tmux shell layers.
+  const bytes = Array.from(Buffer.from(prompt), (byte) => `\\0${byte.toString(8).padStart(3, '0')}`).join('');
+  return `exec sh -c ${shellescape(OPENCODE_INSTRUCTIONS_WRAPPER)} sh ${shellescape(command)} ${shellescape(bytes)}`;
+}
+
 /**
  * COD-276 — assemble the local pane launch command. Agent modes re-`exec` through
  * the user's login shell so the CLI inherits the user's shell env, using the same
@@ -1740,6 +1789,7 @@ export function buildLocalPaneCommand(opts: {
   pathExport: string;
   envExports: string[];
   cmd: string;
+  sharedAgentInstructions?: string;
   /** COD-392: owner-authored command is a complete shell line, including any exec. */
   exactCommand?: boolean;
 }): string {
@@ -1749,7 +1799,13 @@ export function buildLocalPaneCommand(opts: {
     const loginArgs = loginShellArgs(shell);
     // Run Codeman's path/export AFTER the profile so Codeman-controlled values still
     // win; the trailing exec keeps the pane PID as the agent CLI itself.
-    const agentCommand = opts.exactCommand ? opts.cmd : buildLocalAgentExecCommand(opts.mode, opts.cmd);
+    const agentCommand = opts.exactCommand
+      ? opts.cmd
+      : wrapOpenCodeSharedInstructions(
+          opts.mode,
+          buildLocalAgentExecCommand(opts.mode, opts.cmd),
+          opts.sharedAgentInstructions
+        );
     const body = [opts.pathExport.replace(/ && $/, ''), ...opts.envExports, agentCommand]
       .filter((s) => s.trim().length > 0)
       .join(' && ');
@@ -1833,7 +1889,8 @@ export function renderRemoteCliCommand(mode: SessionMode, options: SpawnBridgeOp
   // re-checked on the launch paths, not here.
   const command = rawLaunchCommand(entry, options) ?? buildSpawnCommandFromRegistry(entry, options);
   if (command === undefined) return undefined;
-  return `${buildConfigContentEnvPrefix(entry, options)}${command}`;
+  const wrapped = wrapOpenCodeSharedInstructions(mode, command, options.sharedAgentInstructions);
+  return `${buildConfigContentEnvPrefix(entry, options)}${wrapped}`;
 }
 
 /**
@@ -1871,6 +1928,7 @@ export function buildRemoteLaunchCommand(options: {
   mode: SessionMode;
   remote: SessionRemote;
   sessionId: string;
+  sharedAgentInstructions?: string;
   codexConfig?: CodexConfig;
   openCodeConfig?: OpenCodeConfig;
   geminiConfig?: GeminiConfig;
@@ -1932,6 +1990,7 @@ export function buildRemoteLaunchCommand(options: {
   const perSessionRemote = renderRemoteCliCommand(mode, {
     mode,
     sessionId,
+    sharedAgentInstructions: options.sharedAgentInstructions,
     codexConfig,
     openCodeConfig,
     geminiConfig,
@@ -1959,7 +2018,7 @@ export function buildRemoteLaunchCommand(options: {
     // `commands.claude` override stays authoritative (admin's explicit
     // choice) and skips this entirely.
     const permFlags = buildClaudePermissionFlags(claudeMode, allowedTools);
-    const cmd = `claude${permFlags}`;
+    const cmd = `claude${permFlags}${sharedInstructionsFlags(mode, options.sharedAgentInstructions)}`;
     // Defense in depth, mirroring claudeDockerPaneCommand's own belt-and-braces check:
     // sessionId is server-minted and always safe in practice, but this command is built
     // as a single shellescaped string and then executed as shell code on the remote
@@ -2163,6 +2222,7 @@ function buildRemoteSessionCommand(
     geminiConfig?: GeminiConfig;
     antigravityConfig?: AntigravityConfig;
     historyLimit?: number;
+    sharedAgentInstructions?: string;
     claudeMode?: ClaudeMode;
     allowedTools?: string;
     /** OMP only — resume/continue overrides for the remote omp relaunch (dead-pane respawn). */
@@ -2187,6 +2247,7 @@ function buildRemoteSessionCommand(
     claudeMode: options.claudeMode,
     allowedTools: options.allowedTools,
     historyLimit: options.historyLimit,
+    sharedAgentInstructions: options.sharedAgentInstructions,
     ompConfig: options.ompConfig,
     resumeSessionId: options.resumeSessionId,
     remoteResumeOnly: options.remoteResumeOnly,
@@ -2262,12 +2323,20 @@ function claudeDockerPaneCommand(modeCommand: string, sessionId: string, resumeI
   return `${cmd} --session-id ${cid} || ${cmd} --resume ${cid}`;
 }
 
+/** Add the native instruction arguments before the built-in command's resume arguments. */
+function sharedInstructionsFlags(mode: SessionMode, instructions?: string): string {
+  return sharedAgentInstructionsArgs(mode, instructions)
+    .map((arg) => ` ${shellescape(arg)}`)
+    .join('');
+}
+
 /** Fully-resolved inputs for buildDockerLaunchCommand (pure). */
 export interface DockerLaunchOptions {
   mode: SessionMode;
   docker: SessionDocker;
   sessionId: string;
   resumeSessionId?: string;
+  sharedAgentInstructions?: string;
   createContext: DockerCreateContext;
   /** exec-time inline env (non-secret): TERM, COLORTERM, CODEMAN_SESSION_ID, CODEMAN_MUX */
   execEnv: Record<string, string>;
@@ -2337,8 +2406,11 @@ export function buildDockerLaunchCommand(opts: DockerLaunchOptions): string {
   const dkrName = dockerTmuxSessionName(sessionId);
   const sid = sessionId.slice(0, 8);
 
+  const override = docker.commands?.[mode as DockerCommandMode];
   let modeCommand =
-    docker.commands?.[mode as DockerCommandMode] || defaultDockerCommandForMode(mode, !!docker.runsAsRoot);
+    override ||
+    defaultDockerCommandForMode(mode, !!docker.runsAsRoot) +
+      sharedInstructionsFlags(mode, opts.sharedAgentInstructions);
   if (mode === 'claude') {
     modeCommand = claudeDockerPaneCommand(modeCommand, sessionId, resumeSessionId);
   } else if (resumeSessionId) {
@@ -2360,6 +2432,7 @@ export function buildDockerLaunchCommand(opts: DockerLaunchOptions): string {
       modeCommand = appendResumeFlag(modeCommand, mode, resumeSessionId);
     }
   }
+  if (!override) modeCommand = wrapOpenCodeSharedInstructions(mode, modeCommand, opts.sharedAgentInstructions);
   // Run by tmux through the container's default-shell, so the path is shell-quoted
   // here. `exec` makes the pane PID the agent itself.
   const paneCommand = `cd ${workdir} && ${modeCommand}`;
@@ -3150,12 +3223,11 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
     muxName: string,
     sessionId: string,
     mode: SessionMode,
-    options: Record<string, unknown>
+    legacyConfig: Record<string, unknown> | undefined
   ): Promise<void> {
     const entry = getCli(mode);
     if (!entry) return;
     const tmuxCmd = this.tmux();
-    const legacyConfig = legacyConfigForMode(mode, options);
 
     for (const { key, value } of planCliEnvSetenv(entry, legacyConfig)) {
       await setTmuxEnvVar(tmuxCmd, muxName, key, value);
@@ -3347,6 +3419,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
     // can wrap it. Only worth discovering when we're actually injecting.
     const userStatusLineCommand = statusLineCommand ? await findEffectiveUserStatusLineCommand(workingDir) : undefined;
 
+    const sharedAgentInstructions = adopt ? undefined : await readSharedAgentInstructions(mode);
     if (local && mode === 'codex') await reconcileCodexHeadroomPatch();
     const headroomClaudeUrl = local ? await resolveHeadroomClaudeBaseUrl(mode) : undefined;
     const headroomRouted = local
@@ -3389,6 +3462,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
                 statusLineCommand,
                 idleCompactionOff,
                 sessionName: cliName ?? name,
+                sharedAgentInstructions,
               });
               const exactCommand = mode === 'codex' && Boolean(codexConfig?.baseCommand?.trim());
               const cmd = exactCommand ? baseCmd : wrapSpawnCommandWithNice(baseCmd, niceConfig || DEFAULT_NICE_CONFIG);
@@ -3397,6 +3471,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
                 pathExport,
                 envExports,
                 cmd,
+                sharedAgentInstructions,
                 exactCommand,
               });
             },
@@ -3410,12 +3485,17 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
                     claudeMode,
                     allowedTools,
                     historyLimit,
+                    sharedAgentInstructions,
                     ompConfig,
                     resumeSessionId,
                   })
               : undefined,
             docker: docker
-              ? () => buildDockerLaunchCommand(resolveDockerLaunchOptions(mode, docker, sessionId, resumeSessionId))
+              ? () =>
+                  buildDockerLaunchCommand({
+                    ...resolveDockerLaunchOptions(mode, docker, sessionId, resumeSessionId),
+                    sharedAgentInstructions,
+                  })
               : undefined,
           });
 
@@ -3466,11 +3546,11 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
 
       // Per-CLI env: API keys, config blobs, config-sourced vars, status bridges. All of
       // it is registry data, so this is one unconditional call rather than a per-mode ladder.
-      this._configureCliEnv(
+      await this._configureCliEnv(
         muxName,
         sessionId,
         mode,
-        legacyConfigForMode(mode, options as unknown as Record<string, unknown>) ?? {}
+        legacyConfigForMode(mode, options as unknown as Record<string, unknown>)
       );
       this._configureStatusLineUserCommand(muxName, userStatusLineCommand);
 
@@ -3700,6 +3780,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
     const idleCompactionOff = await this._resolveIdleCompactionOptOut(mode, statusLine, keepWarm, spawnedByAgent);
     const userStatusLineCommand = statusLineCommand ? await findEffectiveUserStatusLineCommand(workingDir) : undefined;
 
+    const sharedAgentInstructions = adopt ? undefined : await readSharedAgentInstructions(mode);
     if (local && mode === 'codex') await reconcileCodexHeadroomPatch();
     const headroomClaudeUrl = local ? await resolveHeadroomClaudeBaseUrl(mode) : undefined;
     const headroomRouted = local
@@ -3738,6 +3819,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
               statusLineCommand,
               idleCompactionOff,
               sessionName: cliName,
+              sharedAgentInstructions,
             });
             const exactCommand = mode === 'codex' && Boolean(codexConfig?.baseCommand?.trim());
             const wrapped = exactCommand
@@ -3748,6 +3830,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
               pathExport,
               envExports,
               cmd: wrapped,
+              sharedAgentInstructions,
               exactCommand,
             });
           },
@@ -3761,23 +3844,28 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
                   claudeMode,
                   allowedTools,
                   historyLimit,
+                  sharedAgentInstructions,
                   ompConfig,
                   resumeSessionId,
                   remoteResumeOnly: options.remoteResumeOnly,
                 })
             : undefined,
           docker: docker
-            ? () => buildDockerLaunchCommand(resolveDockerLaunchOptions(mode, docker, sessionId, resumeSessionId))
+            ? () =>
+                buildDockerLaunchCommand({
+                  ...resolveDockerLaunchOptions(mode, docker, sessionId, resumeSessionId),
+                  sharedAgentInstructions,
+                })
             : undefined,
         });
 
     try {
       // Same per-CLI env setup as createSession, re-applied so the respawned pane inherits it.
-      this._configureCliEnv(
+      await this._configureCliEnv(
         muxName,
         sessionId,
         mode,
-        legacyConfigForMode(mode, options as unknown as Record<string, unknown>) ?? {}
+        legacyConfigForMode(mode, options as unknown as Record<string, unknown>)
       );
       this._configureStatusLineUserCommand(muxName, userStatusLineCommand);
 
