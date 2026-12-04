@@ -524,7 +524,7 @@ const capabilitiesSchema = z
     // how to validate, never an arbitrary key. Params are checked against the declared
     // ones in the superRefine below.
     nativeSettingsProfile: z.enum(NATIVE_SETTINGS_PROFILES).optional(),
-    sharedInstructions: z.enum(['append-system-prompt', 'developer-instructions']).optional(),
+    sharedInstructions: z.enum(['append-system-prompt', 'developer-instructions', 'opencode-config']).optional(),
     launchDefaults: z
       .record(
         z.string(),

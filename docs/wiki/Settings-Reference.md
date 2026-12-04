@@ -264,7 +264,7 @@ Cloudflare tunnel controls including the tunnel URL. **Sync cases across devices
 tools with their versions and install hints (admin only in multi-user mode). In multi-user
 mode, the **Users** administration entry is injected here.
 
-**Shared agent instructions** adds Markdown guidance to built-in Codex and Claude launches on the server, over SSH, or in Docker. The agents still load their usual global and project instructions. Save or clear the text to change future launches. Live panes and custom launch commands use their existing configuration.
+**Shared agent instructions** adds Markdown guidance to built-in Codex, Claude and OpenCode launches on the server, over SSH, or in Docker. The agents still load their usual global and project instructions. Save or clear the text to change future launches. Live panes and custom launch commands use their existing configuration. OpenCode also keeps its existing configuration when both `OPENCODE_CONFIG` and `OPENCODE_CONFIG_CONTENT` are explicitly set.
 
 The **Config backups** group controls timestamped copies of your configuration files: an
 on/off switch (on by default), the backup folder (default `~/.codeman/backups/config`), how

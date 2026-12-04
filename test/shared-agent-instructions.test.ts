@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   codexSharedInstructionsConfig,
@@ -8,7 +10,12 @@ import {
   sharedAgentInstructionsForPrompt,
 } from '../src/agent-instructions.js';
 import { dataPath } from '../src/config/instance.js';
-import { buildDockerLaunchCommand, buildRemoteLaunchCommand, buildSpawnCommand } from '../src/tmux-manager.js';
+import {
+  buildDockerLaunchCommand,
+  buildRemoteLaunchCommand,
+  buildSpawnCommand,
+  renderRemoteCliCommand,
+} from '../src/tmux-manager.js';
 import { SettingsUpdateSchema } from '../src/web/schemas.js';
 import type { SessionDocker, SessionRemote } from '../src/types.js';
 
@@ -36,7 +43,7 @@ const docker: SessionDocker = {
   owned: false,
 };
 
-function dockerCommand(mode: 'claude' | 'codex', options: SessionDocker = docker): string {
+function dockerCommand(mode: 'claude' | 'codex' | 'opencode', options: SessionDocker = docker): string {
   return buildDockerLaunchCommand({
     mode,
     docker: options,
@@ -68,6 +75,7 @@ describe('shared agent instructions', () => {
     await writeFile(file, JSON.stringify(payload));
     await expect(readSharedAgentInstructions('codex')).resolves.toBe(sharedAgentInstructions);
     await expect(readSharedAgentInstructions('claude')).resolves.toBe(sharedAgentInstructions);
+    await expect(readSharedAgentInstructions('opencode')).resolves.toBe(sharedAgentInstructions);
     await expect(readSharedAgentInstructions('shell')).resolves.toBeUndefined();
 
     for (const value of ['', 'a'.repeat(4001), 'bad\0value', '\ud800']) {
@@ -96,6 +104,46 @@ describe('shared agent instructions', () => {
         ]);
       }
     }
+  });
+
+  it('uses OpenCode’s native file overlay and leaves inline config intact', async () => {
+    const binDir = mkdtempSync(join(homedir(), 'opencode-bin-'));
+    await writeFile(
+      join(binDir, 'opencode'),
+      `#!/bin/sh
+      node -e '
+        const fs = require("node:fs");
+        const { OPENCODE_CONFIG, OPENCODE_CONFIG_CONTENT } = process.env;
+        const config = JSON.parse(fs.readFileSync(OPENCODE_CONFIG, "utf8"));
+        const [file] = config.instructions;
+        process.stdout.write(JSON.stringify({ file, text: fs.readFileSync(file, "utf8"), inline: JSON.parse(OPENCODE_CONFIG_CONTENT) }));
+      '
+    `,
+      { mode: 0o700 }
+    );
+    const options = {
+      mode: 'opencode',
+      sessionId,
+      sharedAgentInstructions,
+      openCodeConfig: {
+        configContent: '{"instructions":["existing.md"]}',
+      },
+    };
+    const command = renderRemoteCliCommand('opencode', options)!;
+    const result = JSON.parse(
+      execFileSync('sh', ['-c', command], {
+        encoding: 'utf8',
+        env: { PATH: `${binDir}:${process.env.PATH}` },
+      })
+    );
+    expect(result.text).toBe(sharedAgentInstructionsForPrompt(sharedAgentInstructions));
+    expect(result.inline.instructions).toEqual(['existing.md']);
+    expect(existsSync(result.file)).toBe(false);
+    expect(buildRemoteLaunchCommand({ ...options, mode: 'opencode', remote })).toContain('OPENCODE_CONFIG');
+    expect(dockerCommand('opencode')).toContain('OPENCODE_CONFIG');
+    expect(dockerCommand('opencode', { ...docker, commands: { opencode: 'exec custom-wrapper' } })).not.toContain(
+      'OPENCODE_CONFIG'
+    );
   });
 
   it('carries the setting through built-in SSH and Docker launches and leaves exact commands intact', () => {

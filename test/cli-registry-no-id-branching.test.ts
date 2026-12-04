@@ -297,8 +297,8 @@ const ALLOWED_BRANCHES: Record<string, Allowance> = {
     "opencode's own TUI working-frame regex; per-CLI prose, not a capability"
   ),
   "session.ts::mode !== 'claude'": allow(
-    2,
-    'Claude SessionStart-hook readiness and the direct-PTY checkpoint clear — claude-identity questions'
+    3,
+    'Claude SessionStart-hook readiness, exact remote resume identity, and the direct-PTY checkpoint clear'
   ),
   "session.ts::mode !== 'codex'": allow(
     2,

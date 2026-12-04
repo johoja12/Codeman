@@ -22,7 +22,11 @@
  */
 
 import { EventEmitter } from 'node:events';
-import { readSharedAgentInstructions, sharedAgentInstructionsArgs } from './agent-instructions.js';
+import {
+  readSharedAgentInstructions,
+  sharedAgentInstructionsArgs,
+  sharedAgentInstructionsForPrompt,
+} from './agent-instructions.js';
 import { SameTurnRead } from './same-turn-read.js';
 import { TmuxCaptureBatcher } from './tmux-capture-batcher.js';
 import { collectDescendants, descendantsInPaneGroup } from './proc-tree.js';
@@ -1728,6 +1732,49 @@ function buildLocalAgentExecCommand(mode: SessionMode, command: string): string 
   return `exec ${command}`;
 }
 
+// OpenCode natively combines its config instruction files with project AGENTS.md.
+// Create those files on the host where the CLI runs, with a lifetime matching the launch.
+const OPENCODE_INSTRUCTIONS_WRAPPER = String.raw`
+if [ -n "$OPENCODE_CONFIG" ] && [ -n "$OPENCODE_CONFIG_CONTENT" ]; then
+  printf '%s\n' 'Codeman: shared instructions skipped because both OpenCode config overrides are set.' >&2
+  exec sh -c "$1"
+fi
+if ! instruction_dir=$(mktemp -d /tmp/codeman-opencode.XXXXXXXX); then
+  printf '%s\n' 'Codeman: could not prepare shared instructions for OpenCode.' >&2
+  exec sh -c "$1"
+fi
+cleanup() {
+  rm -f "$instruction_dir/instructions.md" "$instruction_dir/opencode.json"
+  rmdir "$instruction_dir"
+}
+trap cleanup 0
+instructions_config=$(printf '{"instructions":["%s/instructions.md"]}' "$instruction_dir")
+if printf '%b' "$2" >"$instruction_dir/instructions.md"; then
+  if [ -n "$OPENCODE_CONFIG" ]; then
+    export OPENCODE_CONFIG_CONTENT="$instructions_config"
+    sh -c "$1"
+    exit $?
+  fi
+  if printf '%s\n' "$instructions_config" >"$instruction_dir/opencode.json"; then
+    export OPENCODE_CONFIG="$instruction_dir/opencode.json"
+    sh -c "$1"
+    exit $?
+  fi
+fi
+printf '%s\n' 'Codeman: could not write shared instructions for OpenCode.' >&2
+cleanup
+trap - 0
+exec sh -c "$1"
+`.trim();
+
+function wrapOpenCodeSharedInstructions(mode: SessionMode, command: string, instructions?: string): string {
+  if (!instructions || getCli(mode)?.capabilities.sharedInstructions !== 'opencode-config') return command;
+  const prompt = sharedAgentInstructionsForPrompt(instructions)!;
+  // Octal keeps arbitrary Markdown literal through the SSH, Docker and tmux shell layers.
+  const bytes = Array.from(Buffer.from(prompt), (byte) => `\\0${byte.toString(8).padStart(3, '0')}`).join('');
+  return `exec sh -c ${shellescape(OPENCODE_INSTRUCTIONS_WRAPPER)} sh ${shellescape(command)} ${shellescape(bytes)}`;
+}
+
 /**
  * COD-276 — assemble the local pane launch command. Agent modes re-`exec` through
  * the user's login shell so the CLI inherits the user's shell env, using the same
@@ -1742,6 +1789,7 @@ export function buildLocalPaneCommand(opts: {
   pathExport: string;
   envExports: string[];
   cmd: string;
+  sharedAgentInstructions?: string;
   /** COD-392: owner-authored command is a complete shell line, including any exec. */
   exactCommand?: boolean;
 }): string {
@@ -1751,7 +1799,13 @@ export function buildLocalPaneCommand(opts: {
     const loginArgs = loginShellArgs(shell);
     // Run Codeman's path/export AFTER the profile so Codeman-controlled values still
     // win; the trailing exec keeps the pane PID as the agent CLI itself.
-    const agentCommand = opts.exactCommand ? opts.cmd : buildLocalAgentExecCommand(opts.mode, opts.cmd);
+    const agentCommand = opts.exactCommand
+      ? opts.cmd
+      : wrapOpenCodeSharedInstructions(
+          opts.mode,
+          buildLocalAgentExecCommand(opts.mode, opts.cmd),
+          opts.sharedAgentInstructions
+        );
     const body = [opts.pathExport.replace(/ && $/, ''), ...opts.envExports, agentCommand]
       .filter((s) => s.trim().length > 0)
       .join(' && ');
@@ -1835,7 +1889,8 @@ export function renderRemoteCliCommand(mode: SessionMode, options: SpawnBridgeOp
   // re-checked on the launch paths, not here.
   const command = rawLaunchCommand(entry, options) ?? buildSpawnCommandFromRegistry(entry, options);
   if (command === undefined) return undefined;
-  return `${buildConfigContentEnvPrefix(entry, options)}${command}`;
+  const wrapped = wrapOpenCodeSharedInstructions(mode, command, options.sharedAgentInstructions);
+  return `${buildConfigContentEnvPrefix(entry, options)}${wrapped}`;
 }
 
 /**
@@ -2377,6 +2432,7 @@ export function buildDockerLaunchCommand(opts: DockerLaunchOptions): string {
       modeCommand = appendResumeFlag(modeCommand, mode, resumeSessionId);
     }
   }
+  if (!override) modeCommand = wrapOpenCodeSharedInstructions(mode, modeCommand, opts.sharedAgentInstructions);
   // Run by tmux through the container's default-shell, so the path is shell-quoted
   // here. `exec` makes the pane PID the agent itself.
   const paneCommand = `cd ${workdir} && ${modeCommand}`;
@@ -3416,6 +3472,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
                 pathExport,
                 envExports,
                 cmd,
+                sharedAgentInstructions,
                 exactCommand,
               });
             },
@@ -3774,6 +3831,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
               pathExport,
               envExports,
               cmd: wrapped,
+              sharedAgentInstructions,
               exactCommand,
             });
           },

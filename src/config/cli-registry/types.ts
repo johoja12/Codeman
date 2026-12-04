@@ -784,7 +784,7 @@ export interface CliCapabilities {
   /** A verified native settings/composer protocol; absent means unsupported, never guessed from the CLI ID. */
   nativeSettingsProfile?: NativeSettingsProfileName;
   /** Native launch argument for shared guidance, alongside the CLI's own project instructions. */
-  sharedInstructions?: 'append-system-prompt' | 'developer-instructions';
+  sharedInstructions?: 'append-system-prompt' | 'developer-instructions' | 'opencode-config';
   /**
    * Params a non-granted multi-user owner may not set freely, and what they are forced to.
    * Data-driven so a CUSTOM CLI's bypass flag is clampable exactly like codex's.
