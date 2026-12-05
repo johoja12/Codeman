@@ -575,7 +575,7 @@ const OPENCODE: CliEntry = {
     // layout's sidebar included. The working line is the spinner run, not the label: tmux
     // ships `esc` and `interrupt` as separate words joined by cursor moves, and below about
     // 45 columns the footer wraps the label itself. A pending permission prompt replaces
-    // the composer and stops the spinner, so it reads as idle (waiting on the user).
+    // the composer and stops the spinner. The dialog matcher below reports it as waiting on the user.
     // ⚠️ Without this entry an opencode session latched `busy` after any turn that ran a
     // tool: the braille spinner on a running tool row trips SPINNER_PATTERN, and opencode
     // never draws Claude's `❯`, the fallback that would have armed the idle check. The
@@ -584,6 +584,11 @@ const OPENCODE: CliEntry = {
     workDetect: {
       promptGlyph: '┃',
       workingLine: '[⬝■]{8}',
+      // The permission choices and the Always allow confirmation share the native select footer.
+      // Match the framed footer at the end of the capture, never command text higher up.
+      blockedLine: String.raw`(?:^|\n) *┃ +(?:Allow once +Allow always +Reject|△ Always allow[\s\S]{0,1200}\n *┃ +Confirm +Cancel)[ \n┃]*(?:.{1,36} (?:fullscreen|minimize) +)?⇆ select +enter confirm[ \n┃]*$`,
+      blockedLines: 24,
+      blockedDiscordContext: false,
     },
     // The composer's agent row, measured on live opencode 1.3.0 panes (home screen and in
     // session, at 40, 60, 120 and 200 columns, 2026-10-09): `┃  Build  Big Pickle OpenCode

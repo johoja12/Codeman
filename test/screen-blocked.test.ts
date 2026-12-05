@@ -69,6 +69,23 @@ describe('raiseScreenBlocked / clearScreenBlocked', () => {
     expect(d.recordHookEvent).toHaveBeenCalledWith('permission_prompt', expect.objectContaining({ source: 'screen' }));
   });
 
+  it('routes OpenCode permissions as a generic terminal-only alert', () => {
+    const d = deps();
+    const session = { ...SESSION, mode: 'opencode' as const };
+    raiseScreenBlocked(session, d, '┃  A permission dialog containing a private path');
+
+    expect(approvalInbox.getForSession(session.id)).toMatchObject({
+      kind: 'permission',
+      answerInTerminal: true,
+    });
+    expect(d.sendPushNotifications).toHaveBeenCalledWith(SseEvent.HookPermissionPrompt, {
+      sessionId: session.id,
+      sessionName: session.name,
+      source: 'screen',
+      message: 'OpenCode is waiting for your answer in the terminal',
+    });
+  });
+
   it('never steers a keystroke: the inbox item cannot be answered', () => {
     raiseScreenBlocked(SESSION, deps(), fixture('exec-approval.txt'));
     const item = approvalInbox.getForSession(SESSION.id)!;
