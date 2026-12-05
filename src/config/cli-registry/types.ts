@@ -563,7 +563,7 @@ export interface CliCapabilities {
    * rather than the stock decoder. It exists because the pane segmenter served dsh's
    * ASCII-art splash as the worker's first answer.
    */
-  transcript: 'claude-jsonl' | 'codex-rollout' | 'deepseek-zstd' | 'omp-jsonl' | 'none';
+  transcript: 'claude-jsonl' | 'codex-rollout' | 'opencode-sqlite' | 'deepseek-zstd' | 'omp-jsonl' | 'none';
   /**
    * What the server strips from this CLI's output stream before the browser sees it.
    * The value encodes three independent choices (predicates in session.ts):
