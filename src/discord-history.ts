@@ -1,4 +1,3 @@
-import { readDiscordOpenCodeHistory } from './discord-opencode-history.js';
 import { probeLocalDiscordRuntime } from './discord-local-conversation.js';
 import { probeRemoteClaudeRuntime } from './discord-remote-claude.js';
 import { discordDisplayText } from './discord-display-text.js';
@@ -864,6 +863,7 @@ export async function readDiscordSessionHistory(
 ): Promise<DiscordHistory> {
   if (getCli(session.mode)?.capabilities.transcript === 'opencode-sqlite') {
     try {
+      const { readDiscordOpenCodeHistory } = await import('./discord-opencode-history.js');
       return await readDiscordOpenCodeHistory(session, options?.after);
     } catch {
       throw new DiscordHistoryReadError('opencode_unverified');
