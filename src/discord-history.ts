@@ -135,7 +135,9 @@ export class DiscordHistoryReadError extends Error {
               ? 'Remote Codex profile could not be verified; check its launch profile'
               : code === 'profile_changed'
                 ? 'Remote Codex profile or process changed during history read; retry after reconnecting'
-                : 'History recovery is unavailable'
+                : code === 'opencode_unverified'
+                  ? 'OpenCode pane or conversation is not verified; open the session in Codeman'
+                  : 'History recovery is unavailable'
     );
   }
 }
@@ -859,6 +861,14 @@ export async function readDiscordSessionHistory(
   options?: { includeTools?: boolean; after?: string },
   recoveredId?: string
 ): Promise<DiscordHistory> {
+  if (getCli(session.mode)?.capabilities.transcript === 'opencode-sqlite') {
+    try {
+      const { readDiscordOpenCodeHistory } = await import('./discord-opencode-history.js');
+      return await readDiscordOpenCodeHistory(session, options?.after);
+    } catch {
+      throw new DiscordHistoryReadError('opencode_unverified');
+    }
+  }
   return withDiscordSessionHistorySource(session, options, recoveredId, readDiscordHistory);
 }
 export async function readDiscordSessionGeneratedImage(
@@ -907,7 +917,7 @@ export async function discordHistoryControl(
     };
   } catch {
     return {
-      text: 'History unavailable: exact native conversation identity, Python 3, or its transcript is missing/unavailable. No terminal history was guessed. Try again after reconnecting; other CLIs require the web UI.',
+      text: 'History unavailable: exact native conversation identity, Python 3, or its transcript is missing/unavailable. No terminal history was guessed. Try again after reconnecting or use the web UI.',
     };
   }
 }

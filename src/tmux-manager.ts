@@ -1735,6 +1735,9 @@ function buildLocalAgentExecCommand(mode: SessionMode, command: string): string 
 // OpenCode natively combines its config instruction files with project AGENTS.md.
 // Create those files on the host where the CLI runs, with a lifetime matching the launch.
 const OPENCODE_INSTRUCTIONS_WRAPPER = String.raw`
+if [ -z "$2" ] && [ -n "$OPENCODE_CONFIG" ]; then
+  exec sh -c "$1"
+fi
 if [ -n "$OPENCODE_CONFIG" ] && [ -n "$OPENCODE_CONFIG_CONTENT" ]; then
   printf '%s\n' 'Codeman: shared instructions skipped because both OpenCode config overrides are set.' >&2
   exec sh -c "$1"
@@ -1767,9 +1770,15 @@ trap - 0
 exec sh -c "$1"
 `.trim();
 
-function wrapOpenCodeSharedInstructions(mode: SessionMode, command: string, instructions?: string): string {
-  if (!instructions || getCli(mode)?.capabilities.sharedInstructions !== 'opencode-config') return command;
-  const prompt = sharedAgentInstructionsForPrompt(instructions)!;
+function wrapOpenCodeSharedInstructions(
+  mode: SessionMode,
+  command: string,
+  instructions?: string,
+  identify = false
+): string {
+  if ((!instructions && !identify) || getCli(mode)?.capabilities.sharedInstructions !== 'opencode-config')
+    return command;
+  const prompt = sharedAgentInstructionsForPrompt(instructions) ?? '';
   // Octal keeps arbitrary Markdown literal through the SSH, Docker and tmux shell layers.
   const bytes = Array.from(Buffer.from(prompt), (byte) => `\\0${byte.toString(8).padStart(3, '0')}`).join('');
   return `exec sh -c ${shellescape(OPENCODE_INSTRUCTIONS_WRAPPER)} sh ${shellescape(command)} ${shellescape(bytes)}`;
@@ -1804,7 +1813,8 @@ export function buildLocalPaneCommand(opts: {
       : wrapOpenCodeSharedInstructions(
           opts.mode,
           buildLocalAgentExecCommand(opts.mode, opts.cmd),
-          opts.sharedAgentInstructions
+          opts.sharedAgentInstructions,
+          true
         );
     const body = [opts.pathExport.replace(/ && $/, ''), ...opts.envExports, agentCommand]
       .filter((s) => s.trim().length > 0)
@@ -1889,7 +1899,7 @@ export function renderRemoteCliCommand(mode: SessionMode, options: SpawnBridgeOp
   // re-checked on the launch paths, not here.
   const command = rawLaunchCommand(entry, options) ?? buildSpawnCommandFromRegistry(entry, options);
   if (command === undefined) return undefined;
-  const wrapped = wrapOpenCodeSharedInstructions(mode, command, options.sharedAgentInstructions);
+  const wrapped = wrapOpenCodeSharedInstructions(mode, command, options.sharedAgentInstructions, true);
   return `${buildConfigContentEnvPrefix(entry, options)}${wrapped}`;
 }
 

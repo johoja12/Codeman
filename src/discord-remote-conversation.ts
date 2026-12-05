@@ -59,7 +59,7 @@ def linux_pane_processes(root):
  return procs,stamps
 `;
 
-export const REMOTE_CODEX_RESUME_PROBE =
+export const DISCORD_PANE_PROCESS_PROBE =
   String.raw`
 import subprocess,json,sys,re,os,shlex
 s=json.loads(sys.argv[1]);loc=s['location'];uuid=r'[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}'
@@ -85,6 +85,11 @@ else:
   if new==owned:break
   owned=new
  if len(owned)>64:raise Exception('ambiguous process tree')
+`;
+
+export const REMOTE_CODEX_RESUME_PROBE =
+  DISCORD_PANE_PROCESS_PROBE +
+  String.raw`
 # Locate the command, not command-like words in prompts or option values.
 value_options={'-c','--config','-m','--model','-p','--profile','-s','--sandbox','-a','--ask-for-approval','-C','--cd','-i','--image','--add-dir','--enable','--disable','--local-provider','--remote','--remote-auth-token-env'}
 flag_options={'--oss','--full-auto','--dangerously-bypass-approvals-and-sandbox','--no-alt-screen','--search','--help','-h','--version','-V'}
@@ -147,16 +152,16 @@ export interface RemoteDiscordRuntime {
 
 /** Decode NUL-delimited process metadata on the host; never return arbitrary environment values. */
 export const REMOTE_CODEX_ENV_READER = String.raw`
-def selected_environment(fields):
+def selected_environment(fields,names):
  out={}
  for field in fields:
   key,sep,value=field.partition(b'=')
-  if sep and key in (b'HOME',b'CODEX_HOME'):
+  if sep and key in names:
    name=key.decode('ascii')
    if name in out:raise Exception('ambiguous runtime environment')
    out[name]=value.decode('utf-8')
  return out
-def darwin_environment(data):
+def darwin_environment(data,names):
  import struct
  if len(data)<4:raise Exception('invalid process metadata')
  argc=struct.unpack_from('i',data)[0]
@@ -168,8 +173,8 @@ def darwin_environment(data):
   end=data.find(b'\0',at)
   if end<0:raise Exception('invalid process arguments')
   at=end+1
- return selected_environment(data[at:].split(b'\0'))
-def runtime_environment(pid):
+ return selected_environment(data[at:].split(b'\0'),names)
+def runtime_environment(pid,names=(b'HOME',b'CODEX_HOME')):
  if sys.platform=='darwin':
   import ctypes
   libc=ctypes.CDLL(None,use_errno=True)
@@ -179,10 +184,10 @@ def runtime_environment(pid):
   if libc.sysctl(mib,3,None,ctypes.byref(size),None,0)!=0 or size.value>1024*1024:raise Exception('process metadata unavailable')
   buf=ctypes.create_string_buffer(size.value)
   if libc.sysctl(mib,3,buf,ctypes.byref(size),None,0)!=0:raise Exception('process metadata unavailable')
-  return darwin_environment(buf.raw[:size.value])
+  return darwin_environment(buf.raw[:size.value],names)
  with open('/proc/'+str(pid)+'/environ','rb') as f:data=f.read(1024*1024+1)
  if len(data)>1024*1024:raise Exception('process metadata limit')
- return selected_environment(data.split(b'\0'))
+ return selected_environment(data.split(b'\0'),names)
 `;
 
 export const REMOTE_CODEX_RUNTIME_PROBE =

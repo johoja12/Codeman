@@ -550,9 +550,10 @@ const OPENCODE: CliEntry = {
     configContentVar: 'OPENCODE_CONFIG_CONTENT',
   },
   capabilities: {
-    sharedInstructions: 'opencode-config',
     ...agentDefaults(),
     ...AGENTS_DIR_SKILL,
+    sharedInstructions: 'opencode-config',
+    transcript: 'opencode-sqlite',
     // COD-328: confirmed turn-end transitions, inferred rather than hook-reported —
     // which is why this is its own capability and not derived from `hooks`.
     approvals: true,

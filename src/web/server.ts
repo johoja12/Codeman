@@ -780,7 +780,9 @@ export class WebServer extends EventEmitter {
     verify: async (session) => {
       if (
         !session.lastRealPromptAt ||
-        !['claude-jsonl', 'codex-rollout'].includes(getCli(session.mode)?.capabilities.transcript ?? '')
+        !['claude-jsonl', 'codex-rollout', 'opencode-sqlite'].includes(
+          getCli(session.mode)?.capabilities.transcript ?? ''
+        )
       )
         return true;
       const before = session.claudeSessionId,
@@ -4707,7 +4709,7 @@ export class WebServer extends EventEmitter {
   private async discordFullText(session: Session): Promise<{ text: string; version?: string } | undefined> {
     if (
       this.discordBridge.acceptsControls &&
-      ['claude-jsonl', 'codex-rollout'].includes(getCli(session.mode)?.capabilities.transcript ?? '')
+      ['claude-jsonl', 'codex-rollout', 'opencode-sqlite'].includes(getCli(session.mode)?.capabilities.transcript ?? '')
     ) {
       const history = await this.discordCanonicalHistory(session);
       const last = [...history.turns].reverse().find((turn) => turn.role === 'assistant');
