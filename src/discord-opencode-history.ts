@@ -1,4 +1,4 @@
-/** Read OpenCode's native messages for a proven pane, without returning its settings or tool data. */
+/** Read OpenCode's native messages for a proven pane, without returning settings, tool arguments or tool output. */
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { Session } from './session.js';
@@ -15,6 +15,7 @@ const idPattern = /^ses_[a-zA-Z0-9]{1,96}$/;
 interface OpenCodeHistoryRow extends DiscordHistoryTurn {
   id: string;
   parent?: string;
+  tools?: { completed: number; failed: number };
   finish?: 'stop' | 'error' | 'interrupted' | 'running';
 }
 interface OpenCodeBinding {
@@ -136,7 +137,7 @@ with sqlite3.connect('file:'+urllib.parse.quote(dbfile,safe='/')+'?mode=ro',uri=
    finished=bool(m.get('time',{}).get('completed'))
    if not finished:return False
    status='interrupted' if isinstance(error,dict) and error.get('name')=='MessageAbortedError' else 'error' if error else 'stop' if m.get('finish')=='stop' else 'running'
-  # Select text parts only. Never project reasoning, tools, attachments or generated context.
+  # Select visible text only. Never project reasoning, tool data, attachments or generated context.
   parts=db.execute("""select substr(json_extract(data,'$.text'),1,65537) from part
     where session_id=? and message_id=? and json_extract(data,'$.type')='text'
     and not coalesce(json_extract(data,'$.synthetic'),0) and not coalesce(json_extract(data,'$.ignored'),0)
@@ -145,7 +146,13 @@ with sqlite3.connect('file:'+urllib.parse.quote(dbfile,safe='/')+'?mode=ro',uri=
   text='\n\n'.join(value for value, in parts if isinstance(value,str) and value.strip())
   total+=len(text.encode())
   if total>512*1024:raise Exception('OpenCode history size limit')
-  return dict(id=mid,cursor=cursor(ident,num,mid),role=role,text=text,timestamp=timestamp(created),parent=m.get('parentID'),finish=status,
+  tools=None
+  if s.get('includeTools') and role=='assistant' and status=='running' and m.get('finish')=='tool-calls' and not text:
+   counts=dict(db.execute("""select json_extract(data,'$.state.status'),count(*) from part
+    where session_id=? and message_id=? and json_extract(data,'$.type')='tool'
+    and json_extract(data,'$.state.status') in ('completed','error') group by 1""",(ident,mid)))
+   tools=dict(completed=counts.get('completed',0),failed=counts.get('error',0))
+  return dict(id=mid,cursor=cursor(ident,num,mid),role=role,text=text,timestamp=timestamp(created),parent=m.get('parentID'),finish=status,tools=tools,
     phase=('commentary' if status=='running' else 'final_answer') if role=='assistant' else None)
  rows=[]
  for row in records:
@@ -205,6 +212,16 @@ export function parseOpenCodeHistory(
         timestamp: row.timestamp,
         ...(row.phase ? { phase: row.phase } : {}),
       });
+    } else if (row.role === 'assistant' && row.finish === 'running' && row.tools) {
+      const { completed, failed } = row.tools;
+      if (completed || failed) {
+        turns.push({
+          cursor: row.cursor,
+          role: 'tool',
+          text: `OpenCode tool calls: ${completed} completed${failed ? `, ${failed} failed` : ''}.`,
+          timestamp: row.timestamp,
+        });
+      }
     }
   }
   return {
@@ -221,7 +238,10 @@ export function parseOpenCodeHistory(
   };
 }
 
-export async function readDiscordOpenCodeHistory(session: Session, after?: string): Promise<DiscordHistory> {
+export async function readDiscordOpenCodeHistory(
+  session: Session,
+  { after, includeTools }: { after?: string; includeTools?: boolean } = {}
+): Promise<DiscordHistory> {
   if (!session.muxName || session.isAdopted || session.docker || session.remote?.owned === false)
     throw new Error('OpenCode managed pane identity unavailable');
   const remote = session.remote;
@@ -238,6 +258,7 @@ export async function readDiscordOpenCodeHistory(session: Session, after?: strin
     workspace: remote?.remotePath ?? session.workingDir,
     id,
     after,
+    includeTools: includeTools === true,
     binding: bindings.get(session),
   });
   const raw = remote

@@ -1564,6 +1564,25 @@ export class DiscordNativeUi {
   private async settings(m: DiscordInteraction, id: string): Promise<DiscordUiPayload> {
     const s = await this.target(id),
       ctx = this.ctx(m, s);
+    if (s.mode === 'opencode') {
+      const scope = this.host.scope();
+      const destination = this.host.channelForSession(id);
+      const current = () =>
+        !!destination &&
+        scope === this.host.scope() &&
+        this.host.channelForSession(id) === destination &&
+        this.host.config().allowed.includes(ctx.actor ?? '');
+      const status = await this.host.control(id, 'agent', current);
+      return this.payload(`**Settings · ${safe(s.name)}**\n${status.text}`, [
+        row(
+          this.action(ctx, 'Build', async () =>
+            this.payload((await this.host.control(id, 'agent build', current)).text)
+          ),
+          this.action(ctx, 'Plan', async () => this.payload((await this.host.control(id, 'agent plan', current)).text)),
+          this.action(ctx, 'Future Codex defaults', async (x) => this.defaults(x))
+        ),
+      ]);
+    }
     const settings = await this.reportedSettingsFor(s);
     return this.payload(
       `**Settings · ${safe(s.name)}**\nReported model: ${safe(settings.model || 'unknown')}\nReported effort: ${safe(settings.effort || 'unknown')}\nLaunch approvals: ${safe(s.approval || 'CLI default')}\n\nSession changes use the provider’s native controls and preserve the conversation. Approval changes apply to future launches; this process is never restarted silently.`,

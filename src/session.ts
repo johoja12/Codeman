@@ -6567,7 +6567,7 @@ export class Session extends EventEmitter {
     operation: (lease: NativeModelSettingsLease) => Promise<T>,
     allowed: () => boolean
   ): Promise<T> {
-    return this._withNativeInputLease(operation, allowed, true);
+    return this._withNativeInputLease(operation, allowed, 'model');
   }
   /** A read-only Codex status lease: /status only, including while a task is running. */
   async withNativeStatusRead<T>(
@@ -6587,9 +6587,7 @@ export class Session extends EventEmitter {
           },
         }),
       allowed,
-      true,
-      false,
-      true
+      'codex-status'
     );
   }
   /** A verified Claude question answer; only navigation and one explicit selection are writable. */
@@ -6599,7 +6597,14 @@ export class Session extends EventEmitter {
   ): Promise<T> {
     if (getCli(this.mode)?.capabilities.nativeSettingsProfile !== 'claude-tui')
       throw new Error('Only verified Claude question controls are supported');
-    return this._withNativeInputLease(operation, allowed, true, true);
+    return this._withNativeInputLease(operation, allowed, 'claude-question');
+  }
+  /** OpenCode agent picker only; hold concurrent Codeman input until selection is verified. */
+  async withNativeOpenCodeAgent<T>(
+    operation: (lease: NativeModelSettingsLease) => Promise<T>,
+    allowed: () => boolean
+  ): Promise<T> {
+    return this._withNativeInputLease(operation, allowed, 'opencode-agent');
   }
   /** One-shot follow-up only after a fresh empty-composer capture under the input lease. */
   async submitDiscordFollowup(text: string, allowed: () => boolean): Promise<'accepted' | 'blocked' | 'uncertain'> {
@@ -6622,7 +6627,7 @@ export class Session extends EventEmitter {
           return (await lease.write(text)) ? 'accepted' : 'uncertain';
         },
         allowed,
-        false
+        'followup'
       );
     } catch {
       return attempted ? 'uncertain' : 'blocked';
@@ -6631,12 +6636,17 @@ export class Session extends EventEmitter {
   private async _withNativeInputLease<T>(
     operation: (lease: NativeModelSettingsLease) => Promise<T>,
     allowed: () => boolean,
-    modelOnly: boolean,
-    questionOnly = false,
-    statusOnly = false
+    kind: 'model' | 'codex-status' | 'claude-question' | 'followup' | 'opencode-agent'
   ): Promise<T> {
+    const statusOnly = kind === 'codex-status';
+    const questionOnly = kind === 'claude-question';
+    const openCode = kind === 'opencode-agent';
+    const settingsInput = kind !== 'followup';
+    const supportsLease = openCode
+      ? this.mode === 'opencode' && !this.isAdopted && this.remote?.owned !== false
+      : !!getCli(this.mode)?.capabilities.nativeSettingsProfile;
     if (
-      !getCli(this.mode)?.capabilities.nativeSettingsProfile ||
+      !supportsLease ||
       this.docker ||
       this.guardedInputHeld ||
       this._guardedPendingWrites ||
@@ -6672,40 +6682,60 @@ export class Session extends EventEmitter {
             throw new Error('The native terminal could not be verified. Use the web terminal.');
           return text;
         },
-        write: async (input) => {
+        write: async (input, verifyFrame) => {
+          if (openCode && input === '\r') {
+            if (!verifyFrame || !current()) return false;
+            return (
+              (await this._mux?.sendInput(this.id, input, {
+                beforeDispatch: () => {
+                  if (!current()) return false;
+                  const frame = this._mux?.capturePaneText?.(this._muxSession!.muxName);
+                  return !!frame && verifyFrame(frame);
+                },
+              })) ?? false
+            );
+          }
           if (
             !(statusOnly
               ? input === '/status\r'
               : questionOnly
                 ? input === '\r' || input === '\x1b[A' || input === '\x1b[B'
-                : modelOnly
-                  ? isNativeModelSettingsInput(input)
-                  : input.length <= 16000 &&
-                    input.endsWith('\r') &&
-                    !Array.from(input.slice(0, -1)).some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) ||
+                : openCode
+                  ? ['/agents', 'build', 'plan'].includes(input)
+                  : settingsInput
+                    ? isNativeModelSettingsInput(input)
+                    : input.length <= 16000 &&
+                      input.endsWith('\r') &&
+                      !Array.from(input.slice(0, -1)).some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) ||
             !current()
           )
             return false;
           this._submitVerifier?.cancel();
           const sent = await this._writeViaMuxNow(input, {
             preserveWhitespace: true,
-            nativeModelSettings: modelOnly,
-            fromUser: !modelOnly,
+            nativeModelSettings: settingsInput,
+            fromUser: !settingsInput,
           });
-          if (modelOnly) this._submitVerifier?.cancel();
+          if (settingsInput) this._submitVerifier?.cancel();
           return sent;
         },
-        cancelMenu: async () => {
-          // Held keys have not reached this pane. Dismiss our own menu even if their arrival
-          // invalidated the operation, so they are not replayed into its highlighted choice.
-          if (samePane() && !statusOnly) {
+        cancelMenu: async (openCodeCleanup) => {
+          // Held keys are still queued. Clear our own transient UI before replaying them,
+          // even when their arrival invalidated the operation.
+          if (!samePane() || statusOnly) return;
+          let key: '\x1b' | '\x15' | undefined = '\x1b';
+          if (openCode) {
+            const frame = this._mux?.capturePaneText?.(this._muxSession!.muxName);
+            key = frame ? openCodeCleanup?.(frame) : undefined;
+          }
+          if (key) {
             this._submitVerifier?.cancel();
-            await this._writeViaMuxNow('\x1b', { preserveWhitespace: true, nativeModelSettings: true });
+            await this._writeViaMuxNow(key, { preserveWhitespace: true, nativeModelSettings: true });
           }
         },
       });
     } finally {
-      if (modelOnly) this._submitVerifier?.cancel();
+      if (settingsInput) this._submitVerifier?.cancel();
       this._guardedSubmitInFlight = false;
       this._drainGuardedHeld();
     }
