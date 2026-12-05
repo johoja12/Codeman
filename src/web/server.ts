@@ -4546,6 +4546,9 @@ export class WebServer extends EventEmitter {
     // A question or permission dialog lives on the screen, so it keeps the screen tail (its options are
     // there); a finished turn posts the CLI's whole last message instead, from its transcript.
     const dialogEvent = event === SseEvent.HookPermissionPrompt || event === SseEvent.HookElicitationDialog;
+    const showDiscordTail =
+      data.source !== SCREEN_BLOCKED_SOURCE ||
+      getCli(dcSession?.mode ?? '')?.capabilities.workDetect?.blockedDiscordContext !== false;
     void this.discordBridge
       .notify({
         event,
@@ -4555,7 +4558,7 @@ export class WebServer extends EventEmitter {
         sessionId: sessionId || undefined,
         sessionName: sessionName || undefined,
         // A function, so the screen is only read (a synchronous tmux exec) once the bridge has decided to post.
-        tail: dcSession ? () => this.discordTail(dcSession, !dialogEvent) : undefined,
+        tail: dcSession && showDiscordTail ? () => this.discordTail(dcSession, !dialogEvent) : undefined,
         fullText: dcSession && !dialogEvent ? () => this.discordFullText(dcSession) : undefined,
         host: this.windowTitle,
       })

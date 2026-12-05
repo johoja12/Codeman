@@ -442,6 +442,8 @@ export interface CliCapabilities {
      * before the field existed.
      */
     blockedLine?: string;
+    /** Opt out of including the terminal capture in a Discord screen alert. */
+    blockedDiscordContext?: boolean;
     /**
      * How many non-blank rows at the foot of the screen `blockedLine` sees. A dialog's
      * options wrap at narrow widths, which is what pushes its markers up the screen, so

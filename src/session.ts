@@ -5212,7 +5212,7 @@ export class Session extends EventEmitter {
 
   /**
    * The regex matching the dialog this CLI blocks on, or null for a CLI whose registry
-   * entry declares none (every CLI but codex today, Claude included: its dialogs arrive
+   * entry declares none (Claude included: its dialogs arrive
    * as hook events). Compiled once per session through `compileVersionRegex()`, the same
    * guard the schema applies, so a pattern it refuses yields null rather than a throw.
    */
@@ -5965,6 +5965,12 @@ export class Session extends EventEmitter {
         if (generation !== this._workingFramePollGeneration || this._isStopped) return;
         this._workingFrameFirstPollCompleted = true;
         if (!frame) return;
+        // A restored OpenCode pane can already be parked on permission choices, with
+        // no new PTY output to arm its idle confirmation.
+        if (this.mode === 'opencode' && this._paneShowsBlocked(frame)) {
+          this._noteBlockedReading(true, frame);
+          return;
+        }
         // The async capture may carry SGR escapes that can sit inside the
         // pattern (e.g. bold around "Working") — strip before matching.
         const plain = frame.replace(ANSI_ESCAPE_PATTERN_FULL, '');
