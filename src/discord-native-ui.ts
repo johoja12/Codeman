@@ -507,7 +507,11 @@ export class DiscordNativeUi {
                 .join('\n\n')
           );
         }),
-        this.action(ctx, s.mode === 'opencode' && s.pending ? 'Permission' : 'Question', (m) => this.question(m, s.id))
+        this.action(
+          ctx,
+          getCli(s.mode)?.capabilities.nativePermissionApi && s.pending ? 'Permission' : 'Question',
+          (m) => this.question(m, s.id)
+        )
       ),
       row(
         this.action(ctx, `Queue (${q.length})`, (m) => this.queueView(m, s.id)),
@@ -1565,7 +1569,7 @@ export class DiscordNativeUi {
   private async settings(m: DiscordInteraction, id: string): Promise<DiscordUiPayload> {
     const s = await this.target(id),
       ctx = this.ctx(m, s);
-    if (s.mode === 'opencode') {
+    if (getCli(s.mode)?.capabilities.nativeAgentSelection === 'opencode-picker') {
       const scope = this.host.scope();
       const destination = this.host.channelForSession(id);
       const current = () =>
@@ -1682,7 +1686,7 @@ export class DiscordNativeUi {
       ctx = this.ctx(m, s);
     const questionScope = this.host.scope();
     if (!q) return this.payload('No pending question or permission request.');
-    if (q.terminalOnly && q.kind === 'permission' && s.mode === 'opencode') {
+    if (q.terminalOnly && q.kind === 'permission' && getCli(s.mode)?.capabilities.nativePermissionApi) {
       const current = () => {
         const pending = this.host.services.question(id);
         return (
@@ -1777,7 +1781,7 @@ export class DiscordNativeUi {
     const request = await this.host.services.openCodePermission?.(id, current);
     if (!request || !current()) return undefined;
     const session = await this.target(id);
-    if (session.mode !== 'opencode' || !current()) return undefined;
+    if (!getCli(session.mode)?.capabilities.nativePermissionApi || !current()) return undefined;
     return [
       row(
         this.action({ channel, session: id, conversation: session.conversation }, 'Review permission', async (m) => {

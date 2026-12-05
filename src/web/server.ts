@@ -1043,7 +1043,8 @@ export class WebServer extends EventEmitter {
           text: 'Use a session thread for task/history commands; !codeman help lists management commands.',
         };
       if (/^agent(?:\s|$)/i.test(command)) {
-        if (session.mode !== 'opencode') return { text: 'Build and Plan controls are available in OpenCode sessions.' };
+        if (getCli(session.mode)?.capabilities.nativeAgentSelection !== 'opencode-picker')
+          return { text: 'Build and Plan controls are available in OpenCode sessions.' };
         const generation = session.inspectionGeneration;
         const allowed = () => {
           const pending = approvalInbox.getForSession(id);
@@ -4581,7 +4582,9 @@ export class WebServer extends EventEmitter {
         urgency: template.urgency as WebhookUrgency,
         sessionId: sessionId || undefined,
         sessionName: sessionName || undefined,
-        openCodePermission: event === SseEvent.HookPermissionPrompt && dcSession?.mode === 'opencode',
+        openCodePermission:
+          event === SseEvent.HookPermissionPrompt &&
+          getCli(dcSession?.mode ?? '')?.capabilities.nativePermissionApi === 'opencode-http',
         // A function, so the screen is only read (a synchronous tmux exec) once the bridge has decided to post.
         tail: dcSession && showDiscordTail ? () => this.discordTail(dcSession, !dialogEvent) : undefined,
         fullText: dcSession && !dialogEvent ? () => this.discordFullText(dcSession) : undefined,

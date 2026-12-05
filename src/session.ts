@@ -2292,7 +2292,7 @@ export class Session extends EventEmitter {
 
   /** Clear the screen alert after OpenCode confirms a reply to that native request. */
   noteNativeOpenCodePermissionResolved(): void {
-    if (this.mode === 'opencode') this._clearScreenBlocked();
+    if (getCli(this.mode)?.capabilities.nativePermissionApi) this._clearScreenBlocked();
   }
 
   /**
@@ -5972,7 +5972,7 @@ export class Session extends EventEmitter {
         if (!frame) return;
         // A restored OpenCode pane can already be parked on permission choices, with
         // no new PTY output to arm its idle confirmation.
-        if (this.mode === 'opencode' && this._paneShowsBlocked(frame)) {
+        if (getCli(this.mode)?.capabilities.nativePermissionApi && this._paneShowsBlocked(frame)) {
           this._noteBlockedReading(true, frame);
           return;
         }
@@ -6648,7 +6648,9 @@ export class Session extends EventEmitter {
     const openCode = kind === 'opencode-agent';
     const settingsInput = kind !== 'followup';
     const supportsLease = openCode
-      ? this.mode === 'opencode' && !this.isAdopted && this.remote?.owned !== false
+      ? getCli(this.mode)?.capabilities.nativeAgentSelection === 'opencode-picker' &&
+        !this.isAdopted &&
+        this.remote?.owned !== false
       : !!getCli(this.mode)?.capabilities.nativeSettingsProfile;
     if (
       !supportsLease ||

@@ -2,6 +2,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { resolveTmuxSocketName } from './config/instance.js';
+import { getCli } from './config/cli-registry/registry.js';
 import { readDiscordOpenCodeHistory } from './discord-opencode-history.js';
 import { DISCORD_PANE_PROCESS_PROBE, REMOTE_CODEX_ENV_READER } from './discord-remote-conversation.js';
 import { runDiscordRemoteRead } from './discord-file-transfers.js';
@@ -122,7 +123,7 @@ async function openCodePermissionOperation(
     !session.paneLifecycleInFlight;
   const valid = () => current() && samePane();
   if (
-    session.mode !== 'opencode' ||
+    getCli(session.mode)?.capabilities.nativePermissionApi !== 'opencode-http' ||
     session.isAdopted ||
     session.docker ||
     remote?.owned === false ||

@@ -1733,7 +1733,7 @@ function buildLocalAgentExecCommand(mode: SessionMode, command: string): string 
 }
 
 function discordOpenCodePermissionsEnabled(mode: SessionMode): boolean {
-  if (mode !== 'opencode') return false;
+  if (getCli(mode)?.capabilities.nativePermissionApi !== 'opencode-http') return false;
   try {
     const config = JSON.parse(readFileSync(dataPath('discord.json'), 'utf8')) as Record<string, unknown>;
     return config.enabled === true && config.mode === 'full';
