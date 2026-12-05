@@ -3,19 +3,19 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { it, expect } from 'vitest';
 import { DiscordConversationProgressStore } from '../src/discord-conversation-progress.js';
-it('persists private bounded metadata and serializes concurrent destination updates', async () => {
+it.each(['native1', 'ses_example'])('persists private bounded metadata for %s across restart', async (id) => {
   const dir = await mkdtemp(join(tmpdir(), 'discord-boundary-'));
   try {
     const store = new DiscordConversationProgressStore(dir);
     const value = {
-      conversationId: 'native1',
-      seed: ['native1:1:abc'],
+      conversationId: id,
+      seed: [`${id}:1:abc`],
       seedIndex: 0,
       seeded: false,
-      cursor: 'native1:1:abc',
-      activeUser: 'native1:0:abc',
+      cursor: `${id}:1:abc`,
+      activeUser: `${id}:0:abc`,
       view: 'quiet' as const,
-      pendingUpdates: ['native1:2:abc', 'native1:3:abc'],
+      pendingUpdates: [`${id}:2:abc`, `${id}:3:abc`],
     };
     await Promise.all([store.set('a'.repeat(64), value), store.set('b'.repeat(64), value)]);
     const restored = new DiscordConversationProgressStore(dir);
