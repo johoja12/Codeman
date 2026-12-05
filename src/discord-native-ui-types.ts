@@ -8,6 +8,7 @@ import type {
 } from './discord-bridge.js';
 import type { DisplayModelSource } from './types/session.js';
 import type { DiscordHistory } from './discord-history.js';
+import type { OpenCodePermission, OpenCodePermissionDecision } from './discord-opencode-permissions.js';
 export interface DiscordConnection {
   state: 'available' | 'agent_exited' | 'connection_lost' | 'unverified';
   reason?:
@@ -80,6 +81,13 @@ export interface DiscordNativeUiServices {
   defaults(): Promise<{ model: string; effort: string; approval: string }>;
   saveDefaults(values: { model: string; effort: string; approval: string }, current: () => boolean): Promise<void>;
   question(id: string): DiscordUiQuestion | undefined;
+  openCodePermission?(id: string, current: () => boolean): Promise<OpenCodePermission | undefined>;
+  answerOpenCodePermission?(
+    id: string,
+    permission: OpenCodePermission,
+    decision: OpenCodePermissionDecision,
+    current: () => boolean
+  ): Promise<boolean>;
   answer(id: string, question: string, revision: string, value: string, current?: () => boolean): Promise<string>;
   workspaceHasChanges?(id: string): Promise<boolean>;
   workspace(id: string): Promise<{ summary: string; diff: string }>;

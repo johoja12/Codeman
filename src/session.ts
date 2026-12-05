@@ -2290,6 +2290,11 @@ export class Session extends EventEmitter {
     return this._screenBlocked;
   }
 
+  /** Clear the screen alert after OpenCode confirms a reply to that native request. */
+  noteNativeOpenCodePermissionResolved(): void {
+    if (this.mode === 'opencode') this._clearScreenBlocked();
+  }
+
   /**
    * Prompt-cache state of the main conversation as Claude Code last reported it on the
    * statusline (v2.1.251+), fed by `POST /api/status-telemetry`. Null until the first

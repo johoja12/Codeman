@@ -4581,6 +4581,7 @@ export class WebServer extends EventEmitter {
         urgency: template.urgency as WebhookUrgency,
         sessionId: sessionId || undefined,
         sessionName: sessionName || undefined,
+        openCodePermission: event === SseEvent.HookPermissionPrompt && dcSession?.mode === 'opencode',
         // A function, so the screen is only read (a synchronous tmux exec) once the bridge has decided to post.
         tail: dcSession && showDiscordTail ? () => this.discordTail(dcSession, !dialogEvent) : undefined,
         fullText: dcSession && !dialogEvent ? () => this.discordFullText(dcSession) : undefined,

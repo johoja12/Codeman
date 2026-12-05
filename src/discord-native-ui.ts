@@ -1,3 +1,4 @@
+import type { OpenCodePermission, OpenCodePermissionDecision } from './discord-opencode-permissions.js';
 import { discordConnectionLabel, discordConnectionDetail } from './discord-connection-status.js';
 import { getCli } from './config/cli-registry/registry.js';
 /** Native Discord controls. Tokens bind actor, origin, configuration and exact conversation. */
@@ -506,7 +507,7 @@ export class DiscordNativeUi {
                 .join('\n\n')
           );
         }),
-        this.action(ctx, 'Question', (m) => this.question(m, s.id))
+        this.action(ctx, s.mode === 'opencode' && s.pending ? 'Permission' : 'Question', (m) => this.question(m, s.id))
       ),
       row(
         this.action(ctx, `Queue (${q.length})`, (m) => this.queueView(m, s.id)),
@@ -1681,6 +1682,21 @@ export class DiscordNativeUi {
       ctx = this.ctx(m, s);
     const questionScope = this.host.scope();
     if (!q) return this.payload('No pending question or permission request.');
+    if (q.terminalOnly && q.kind === 'permission' && s.mode === 'opencode') {
+      const current = () => {
+        const pending = this.host.services.question(id);
+        return (
+          questionScope === this.host.scope() &&
+          this.host.channelForSession(id) === ctx.channel &&
+          !!ctx.actor &&
+          this.host.config().allowed.includes(ctx.actor) &&
+          pending?.id === q.id &&
+          pending.revision === q.revision
+        );
+      };
+      const permission = await this.host.services.openCodePermission?.(id, current);
+      if (permission && current()) return this.openCodePermission(ctx, id, permission, current);
+    }
     if (q.terminalOnly)
       return this.payload(
         '**Needs input in the terminal**\n' +
@@ -1744,6 +1760,80 @@ export class DiscordNativeUi {
       options.length ? [row(this.select(ctx, 'Choose your answer', options, (_m, value) => answer(value)))] : []
     );
   }
+  /** Public alert opens a private review for the exact native request. */
+  async openCodePermissionReview(id: string, channel: string): Promise<DiscordPost['components'] | undefined> {
+    const scope = this.host.scope();
+    const pending = this.host.services.question(id);
+    if (!scope || pending?.kind !== 'permission' || !pending.terminalOnly) return undefined;
+    const current = () => {
+      const currentPrompt = this.host.services.question(id);
+      return (
+        scope === this.host.scope() &&
+        this.host.channelForSession(id) === channel &&
+        currentPrompt?.id === pending.id &&
+        currentPrompt.revision === pending.revision
+      );
+    };
+    const request = await this.host.services.openCodePermission?.(id, current);
+    if (!request || !current()) return undefined;
+    const session = await this.target(id);
+    if (session.mode !== 'opencode' || !current()) return undefined;
+    return [
+      row(
+        this.action({ channel, session: id, conversation: session.conversation }, 'Review permission', async (m) => {
+          const ctx = this.ctx(m, session);
+          const allowed = () => current() && !!ctx.actor && this.host.config().allowed.includes(ctx.actor);
+          const fresh = await this.host.services.openCodePermission?.(id, allowed);
+          if (!fresh || fresh.id !== request.id || fresh.revision !== request.revision || !allowed())
+            throw new Error('This permission was answered or changed. Open the current session card.');
+          return this.openCodePermission(ctx, id, fresh, allowed);
+        })
+      ),
+    ];
+  }
+
+  private openCodePermission(
+    ctx: UiContext,
+    id: string,
+    request: OpenCodePermission,
+    current: () => boolean
+  ): DiscordUiPayload {
+    const scope = (patterns: string[]) => patterns.map((pattern) => safe(pattern, 700)).join('\n');
+    const requested = scope(request.patterns);
+    if (requested.length > 1100)
+      return this.payload(
+        'OpenCode’s permission scope is too long to show here. Review and answer it in the terminal.'
+      );
+
+    let attempted = false;
+    const answer = async (decision: OpenCodePermissionDecision): Promise<DiscordUiPayload> => {
+      if (!current() || attempted)
+        throw new Error('This permission changed or was already handled. Reopen the session card.');
+      attempted = true;
+      const ok = await this.host.services.answerOpenCodePermission?.(id, request, decision, current);
+      if (!ok)
+        return this.payload('OpenCode did not confirm the decision. Check the current permission before trying again.');
+      const result = { once: 'Allowed once', reject: 'Rejected', always: 'Allowed always' }[decision];
+      return this.payload(`**${result}.** OpenCode confirmed the decision for this request.`);
+    };
+
+    const buttons = [
+      this.action(ctx, 'Allow once', () => answer('once'), undefined, 1),
+      this.action(ctx, 'Reject', () => answer('reject'), undefined, 4),
+    ];
+    const remembered = scope(request.always);
+    if (remembered && remembered.length <= 1100) {
+      buttons.push(
+        this.action(ctx, 'Allow always…', async () =>
+          this.payload(`**Allow this scope until OpenCode restarts?**\n${remembered}`, [
+            row(this.action(ctx, 'Confirm always allow', () => answer('always'), undefined, 4)),
+          ])
+        )
+      );
+    }
+    return this.payload(`**OpenCode permission · ${safe(request.permission)}**\n${requested}`, [row(...buttons)]);
+  }
+
   private async delivery(m: DiscordInteraction, id: string): Promise<DiscordUiPayload> {
     const receipts = (await this.host.receipts(id)).slice(0, 5);
     return this.payload(

@@ -2548,9 +2548,11 @@ describe('COD-276 buildLocalPaneCommand', () => {
       expect(out).toContain(buildNofileLimitCommand());
       expect(out).toContain(shell);
       expect(out).toContain(`${loginShellArgs(shell)} -c `);
+      const launcher = mode === 'opencode' ? 'sh -c ' : command;
       expect(out).toContain(
-        `${pathExport} && export CODEMAN_MUX=1 && export CODEMAN_SESSION_ID=abc && exec ${command}`
+        `${pathExport} && export CODEMAN_MUX=1 && export CODEMAN_SESSION_ID=abc && exec ${launcher}`
       );
+      expect(out).toContain(`exec ${command}`);
       expect(out.indexOf(pathExport)).toBeLessThan(out.indexOf('export CODEMAN_MUX=1'));
       expect(out.indexOf('export CODEMAN_MUX=1')).toBeLessThan(out.indexOf(`exec ${command}`));
       // pathExport trailing ' && ' is normalized for the inner command
