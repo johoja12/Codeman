@@ -103,7 +103,7 @@ export interface DiscordNativeUiHost {
   request(method: string, path: string, body?: unknown, current?: () => boolean): Promise<unknown>;
   respond(m: DiscordInteraction, body: unknown): Promise<void>;
   finish(m: DiscordInteraction, body: DiscordUiPayload): Promise<void>;
-  control(id: string, command: string): Promise<DiscordControlReply>;
+  control(id: string, command: string, current?: () => boolean): Promise<DiscordControlReply>;
   current(id: string, validity: string): boolean;
   postControl(id: string, channel: string, result: DiscordControlReply, key: string): Promise<void>;
   history(id: string, options?: { after?: string; includeTools?: boolean }): Promise<DiscordHistory>;

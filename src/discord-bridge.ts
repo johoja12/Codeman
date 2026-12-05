@@ -1549,7 +1549,8 @@ export class DiscordBridge {
             wire
           );
         },
-        control: async (id, command) => this.deps.control?.(id, command) ?? { text: 'Session controls unavailable' },
+        control: async (id, command, current) =>
+          this.deps.control?.(id, command, current) ?? { text: 'Session controls unavailable' },
         current: (id, validity) => !!this.deps.controlCurrent?.(id, validity),
         postControl: (id, channel, result, key) => this.postControlReply(id, channel, result, key),
         latestPrompt: (id, conversation) => {

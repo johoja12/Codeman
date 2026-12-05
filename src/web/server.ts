@@ -4,6 +4,7 @@ import { DiscordSessionHealth } from './discord-session-health.js';
 import { createDiscordNativeUiServices } from './discord-native-ui-services.js';
 import { resolveDiscordCase } from '../discord-case-identity.js';
 import { DiscordModelControls } from '../discord-model-controls.js';
+import { discordOpenCodeAgentControl } from '../discord-opencode-agent.js';
 import { readDiscordModelCatalog } from '../discord-model-catalog.js';
 import { DiscordSessionManagement } from '../discord-session-management.js';
 import { applyDiscordLaunchDefaults } from './discord-launch-defaults.js';
@@ -1041,6 +1042,29 @@ export class WebServer extends EventEmitter {
         return {
           text: 'Use a session thread for task/history commands; !codeman help lists management commands.',
         };
+      if (/^agent(?:\s|$)/i.test(command)) {
+        if (session.mode !== 'opencode') return { text: 'Build and Plan controls are available in OpenCode sessions.' };
+        const generation = session.inspectionGeneration;
+        const allowed = () => {
+          const pending = approvalInbox.getForSession(id);
+          return (
+            current() &&
+            !isMultiUserMode() &&
+            this.sessions.get(id) === session &&
+            session.inspectionGeneration === generation &&
+            !session.isWorking &&
+            !session.screenBlocked &&
+            !session.paneExit &&
+            (!pending || pending.kind === 'idle')
+          );
+        };
+        if (!allowed())
+          return { text: 'Wait until OpenCode is idle and resolve any permission prompt in the terminal.' };
+        const health = await this.discordHealth.check(session, true);
+        if (health.state !== 'available' || !allowed())
+          return { text: 'The OpenCode terminal is unavailable or changed. Reopen its controls.' };
+        return discordOpenCodeAgentControl(command, (operation) => session.withNativeOpenCodeAgent(operation, allowed));
+      }
       if (command === 'status') {
         const health = await this.discordHealth.check(session, true);
         if (health.state !== 'available')

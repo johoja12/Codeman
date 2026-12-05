@@ -53,6 +53,17 @@ describe('OpenCode Discord history', () => {
     expect(result.turns.map((t) => t.cursor)).toEqual([answer.cursor]);
     expect(result.executions?.[0]).toMatchObject({ state: 'completed', userCursor: user.cursor });
   });
+  it('projects opt-in counts for a completed tool-only step without marking the turn complete', () => {
+    const toolStep = { ...update, text: '', tools: { completed: 2, failed: 1 } };
+    const result = parse([toolStep], user, user.cursor);
+    expect(result.turns).toEqual([
+      { cursor: update.cursor, role: 'tool', text: 'OpenCode tool calls: 2 completed, 1 failed.', timestamp },
+    ]);
+    expect(result.scannedCursor).toBe(update.cursor);
+    expect(result.executions?.[0].state).toBe('running');
+    expect(parse([{ ...toolStep, tools: undefined }], user, user.cursor).turns).toEqual([]);
+    expect(parse([{ ...toolStep, text: update.text }], user, user.cursor).turns[0].phase).toBe('commentary');
+  });
   it('never treats tool steps or unlinked terminal messages as completed', () => {
     expect(parse([user, update]).executions?.[0].state).toBe('running');
     expect(parse([user, { ...answer, parent: 'msg_other' }]).executions?.[0].state).toBe('submitted');

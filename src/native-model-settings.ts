@@ -2,9 +2,10 @@
 export interface NativeModelSettingsLease {
   current(): boolean;
   capture(): Promise<string>;
-  write(input: string): Promise<boolean>;
+  /** An optional frame check is evaluated immediately before a native Enter. */
+  write(input: string, verifyFrame?: (frame: string) => boolean): Promise<boolean>;
   /** Cancel only the menu opened by this operation before releasing held keyboard input. */
-  cancelMenu(): Promise<void>;
+  cancelMenu(openCodeCleanup?: (frame: string) => '\x1b' | '\x15' | undefined): Promise<void>;
 }
 
 export function isNativeModelSettingsInput(input: string): boolean {

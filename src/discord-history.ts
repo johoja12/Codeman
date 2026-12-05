@@ -864,7 +864,7 @@ export async function readDiscordSessionHistory(
   if (getCli(session.mode)?.capabilities.transcript === 'opencode-sqlite') {
     try {
       const { readDiscordOpenCodeHistory } = await import('./discord-opencode-history.js');
-      return await readDiscordOpenCodeHistory(session, options?.after);
+      return await readDiscordOpenCodeHistory(session, options);
     } catch {
       throw new DiscordHistoryReadError('opencode_unverified');
     }

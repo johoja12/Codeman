@@ -286,6 +286,17 @@ describe('native Discord UI', () => {
     expect(f.host.control).toHaveBeenCalledWith('s1', 'model choose verified');
     expect(f.finishes.at(-1)?.content).toContain('Verified');
   });
+  it('offers the OpenCode agents in the linked session settings', async () => {
+    const f = await fixture();
+    f.sessions[0].mode = 'opencode';
+    f.sessions[0].working = false;
+    await f.ui.poll();
+    const settings = await f.click(f.findCard(), 'Settings');
+    await f.click(settings, 'Plan');
+    await f.click(settings, 'Build');
+    expect(f.host.control).toHaveBeenCalledWith('s1', 'agent plan', expect.any(Function));
+    expect(f.host.control).toHaveBeenCalledWith('s1', 'agent build', expect.any(Function));
+  });
   it('offers a future-defaults modal separately and never calls session input', async () => {
     const f = await fixture();
     await f.ui.poll();
