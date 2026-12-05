@@ -11,6 +11,7 @@ import { discordActivityWorking } from '../discord-activity.js';
 import { getCli } from '../config/cli-registry/registry.js';
 /** Server adapters for native Discord UI. Reuses settings, approval and file/SSH guards. */
 import { approvalInbox } from './approval-inbox.js';
+import { answerNativeOpenCodePermission, nativeOpenCodePermission } from '../discord-opencode-permissions.js';
 import { answerPendingApproval } from './routes/approval-routes.js';
 import { discordApprovalRevision } from '../discord-task-controls.js';
 import { readJsonConfig, SETTINGS_PATH } from './route-helpers.js';
@@ -432,6 +433,21 @@ export function createDiscordNativeUiServices(deps: Deps): DiscordNativeUiServic
         options: p.options ?? [],
         terminalOnly: !!p.answerInTerminal,
       };
+    },
+    openCodePermission: async (id, current) => {
+      if (!deps.allowed() || !current()) return undefined;
+      const s = session(id);
+      return nativeOpenCodePermission(s, () => deps.allowed() && current() && deps.sessions().get(id) === s);
+    },
+    answerOpenCodePermission: async (id, request, decision, current) => {
+      if (!deps.allowed() || !current()) return false;
+      const s = session(id);
+      return answerNativeOpenCodePermission(
+        s,
+        request,
+        decision,
+        () => deps.allowed() && current() && deps.sessions().get(id) === s
+      );
     },
     answer: async (id, question, revision, value, current = () => true) => {
       const s = session(id),

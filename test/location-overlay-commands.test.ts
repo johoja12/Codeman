@@ -124,7 +124,8 @@ it("carries opencode's config blob to a remote pane as its declared env var", ()
     sessionId: 'abc123',
     openCodeConfig: { autoAllowTools: true },
   });
-  expect(command).toBe(`OPENCODE_CONFIG_CONTENT='{"permission":{"*":"allow"}}' opencode`);
+  expect(command?.startsWith(`OPENCODE_CONFIG_CONTENT='{"permission":{"*":"allow"}}' exec sh -c `)).toBe(true);
+  expect(command).toContain(" sh 'opencode' ");
   // A CLI declaring no configContentVar gets no prefix.
   expect(renderRemoteCliCommand('codex' as SessionMode, { mode: 'codex', sessionId: 'abc123' })).toBe('codex');
 });

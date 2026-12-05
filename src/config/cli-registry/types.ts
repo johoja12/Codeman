@@ -785,6 +785,10 @@ export interface CliCapabilities {
   launchDefaults?: Record<string, LaunchDefaultSettingKey>;
   /** A verified native settings/composer protocol; absent means unsupported, never guessed from the CLI ID. */
   nativeSettingsProfile?: NativeSettingsProfileName;
+  /** Profile for changing the current primary agent through its native picker. */
+  nativeAgentSelection?: 'opencode-picker';
+  /** Provider API that binds permission decisions to a native request. */
+  nativePermissionApi?: 'opencode-http';
   /** Native launch argument for shared guidance, alongside the CLI's own project instructions. */
   sharedInstructions?: 'append-system-prompt' | 'developer-instructions' | 'opencode-config';
   /**

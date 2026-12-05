@@ -1732,9 +1732,30 @@ function buildLocalAgentExecCommand(mode: SessionMode, command: string): string 
   return `exec ${command}`;
 }
 
+function discordOpenCodePermissionsEnabled(mode: SessionMode): boolean {
+  if (getCli(mode)?.capabilities.nativePermissionApi !== 'opencode-http') return false;
+  try {
+    const config = JSON.parse(readFileSync(dataPath('discord.json'), 'utf8')) as Record<string, unknown>;
+    return config.enabled === true && config.mode === 'full';
+  } catch {
+    return false;
+  }
+}
+
 // OpenCode natively combines its config instruction files with project AGENTS.md.
 // Create those files on the host where the CLI runs, with a lifetime matching the launch.
 const OPENCODE_INSTRUCTIONS_WRAPPER = String.raw`
+# Only Codeman-managed OpenCode launches opt in. Keep the credential in this
+# process environment and let the kernel allocate the loopback port.
+if [ -n "$3" ] && [ -z "$OPENCODE_SERVER_PASSWORD" ]; then
+  nonce=$(openssl rand -hex 32 2>/dev/null) || nonce=
+  if [ -n "$nonce" ]; then
+    export OPENCODE_SERVER_PASSWORD="$nonce"
+    export OPENCODE_SERVER_USERNAME=opencode
+    export CODEMAN_OPENCODE_PERMISSION_SESSION="$3"
+    set -- "$1 --hostname 127.0.0.1 --port 0 --no-mdns" "$2"
+  fi
+fi
 if [ -z "$2" ] && [ -n "$OPENCODE_CONFIG" ]; then
   exec sh -c "$1"
 fi
@@ -1774,14 +1795,16 @@ function wrapOpenCodeSharedInstructions(
   mode: SessionMode,
   command: string,
   instructions?: string,
-  identify = false
+  identify = false,
+  permissionSessionId = ''
 ): string {
   if ((!instructions && !identify) || getCli(mode)?.capabilities.sharedInstructions !== 'opencode-config')
     return command;
   const prompt = sharedAgentInstructionsForPrompt(instructions) ?? '';
   // Octal keeps arbitrary Markdown literal through the SSH, Docker and tmux shell layers.
   const bytes = Array.from(Buffer.from(prompt), (byte) => `\\0${byte.toString(8).padStart(3, '0')}`).join('');
-  return `exec sh -c ${shellescape(OPENCODE_INSTRUCTIONS_WRAPPER)} sh ${shellescape(command)} ${shellescape(bytes)}`;
+  const permissionArg = permissionSessionId ? ` ${shellescape(permissionSessionId)}` : '';
+  return `exec sh -c ${shellescape(OPENCODE_INSTRUCTIONS_WRAPPER)} sh ${shellescape(command)} ${shellescape(bytes)}${permissionArg}`;
 }
 
 /**
@@ -1799,6 +1822,7 @@ export function buildLocalPaneCommand(opts: {
   envExports: string[];
   cmd: string;
   sharedAgentInstructions?: string;
+  permissionSessionId?: string;
   /** COD-392: owner-authored command is a complete shell line, including any exec. */
   exactCommand?: boolean;
 }): string {
@@ -1814,7 +1838,8 @@ export function buildLocalPaneCommand(opts: {
           opts.mode,
           buildLocalAgentExecCommand(opts.mode, opts.cmd),
           opts.sharedAgentInstructions,
-          true
+          true,
+          opts.permissionSessionId
         );
     const body = [opts.pathExport.replace(/ && $/, ''), ...opts.envExports, agentCommand]
       .filter((s) => s.trim().length > 0)
@@ -1897,9 +1922,16 @@ export function renderRemoteCliCommand(mode: SessionMode, options: SpawnBridgeOp
   // The raw owner-authored command line (codex's COD-392 `baseCommand`) replaces the templated
   // launch on a remote host exactly as it does locally; the grant that authorises it is
   // re-checked on the launch paths, not here.
-  const command = rawLaunchCommand(entry, options) ?? buildSpawnCommandFromRegistry(entry, options);
+  const custom = rawLaunchCommand(entry, options);
+  const command = custom ?? buildSpawnCommandFromRegistry(entry, options);
   if (command === undefined) return undefined;
-  const wrapped = wrapOpenCodeSharedInstructions(mode, command, options.sharedAgentInstructions, true);
+  const wrapped = wrapOpenCodeSharedInstructions(
+    mode,
+    command,
+    options.sharedAgentInstructions,
+    true,
+    !custom && discordOpenCodePermissionsEnabled(mode) ? options.sessionId : undefined
+  );
   return `${buildConfigContentEnvPrefix(entry, options)}${wrapped}`;
 }
 
@@ -3482,6 +3514,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
                 envExports,
                 cmd,
                 sharedAgentInstructions,
+                permissionSessionId: discordOpenCodePermissionsEnabled(mode) ? sessionId : undefined,
                 exactCommand,
               });
             },
@@ -3841,6 +3874,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
               envExports,
               cmd: wrapped,
               sharedAgentInstructions,
+              permissionSessionId: discordOpenCodePermissionsEnabled(mode) ? sessionId : undefined,
               exactCommand,
             });
           },

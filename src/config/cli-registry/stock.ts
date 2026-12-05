@@ -554,6 +554,8 @@ const OPENCODE: CliEntry = {
     ...AGENTS_DIR_SKILL,
     sharedInstructions: 'opencode-config',
     transcript: 'opencode-sqlite',
+    nativeAgentSelection: 'opencode-picker',
+    nativePermissionApi: 'opencode-http',
     // COD-328: confirmed turn-end transitions, inferred rather than hook-reported —
     // which is why this is its own capability and not derived from `hooks`.
     approvals: true,

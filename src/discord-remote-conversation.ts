@@ -161,7 +161,7 @@ def selected_environment(fields,names):
    if name in out:raise Exception('ambiguous runtime environment')
    out[name]=value.decode('utf-8')
  return out
-def darwin_environment(data,names):
+def darwin_environment(data,names=(b'HOME',b'CODEX_HOME')):
  import struct
  if len(data)<4:raise Exception('invalid process metadata')
  argc=struct.unpack_from('i',data)[0]

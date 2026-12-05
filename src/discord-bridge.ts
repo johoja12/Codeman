@@ -137,6 +137,7 @@ export interface DiscordMessage {
   urgency: WebhookUrgency;
   sessionId?: string;
   sessionName?: string;
+  openCodePermission?: boolean;
   /** The tail of what the CLI last printed, so the reader can see what it is asking. */
   tail?: string | (() => string);
   /**
@@ -3542,8 +3543,22 @@ export class DiscordBridge {
       const deliveryKey = !opts.deliberate && posted ? `${msg.sessionId}:${posted}` : randomUUID();
       let response: { id: string; post: DiscordPost } | undefined;
       const send = async (to: string) => {
-        const sent = (await this.deliverPost(to, post, msg.file, msg.sessionId, `${deliveryKey}:0`)) as { id: string };
-        response = { id: sent.id, post };
+        const permissionComponents =
+          msg.openCodePermission && msg.sessionId
+            ? await this.nativeUi?.openCodePermissionReview(msg.sessionId, to).catch(() => undefined)
+            : undefined;
+        const body = permissionComponents
+          ? {
+              ...post,
+              content: post.content.replace(
+                'OpenCode is waiting for your answer in the terminal',
+                'OpenCode is waiting for your permission decision'
+              ),
+              components: permissionComponents,
+            }
+          : post;
+        const sent = (await this.deliverPost(to, body, msg.file, msg.sessionId, `${deliveryKey}:0`)) as { id: string };
+        response = { id: sent.id, post: body };
       };
       if (posted && msg.sessionId) {
         claimed = { sid: msg.sessionId, before: this.lastFull.get(msg.sessionId) };

@@ -286,6 +286,73 @@ describe('native Discord UI', () => {
     expect(f.host.control).toHaveBeenCalledWith('s1', 'model choose verified');
     expect(f.finishes.at(-1)?.content).toContain('Verified');
   });
+  it('opens private native OpenCode permission decisions and confirms Always allow separately', async () => {
+    const f = await fixture();
+    f.sessions[0].mode = 'opencode';
+    f.sessions[0].pending = true;
+    f.setQuestion({
+      id: 'screen-1',
+      revision: 'r1',
+      kind: 'permission',
+      text: 'Permission required',
+      options: [],
+      terminalOnly: true,
+    });
+    const permission = {
+      id: 'per_request',
+      revision: 'proof',
+      permission: 'bash',
+      patterns: ['git status'],
+      always: ['git status *'],
+    };
+    f.host.services.openCodePermission = vi.fn(async () => permission);
+    f.host.services.answerOpenCodePermission = vi.fn(async () => true);
+    const controls = await f.ui.openCodePermissionReview('s1', channel);
+    const review = await f.click({ content: '', components: controls }, 'Review permission');
+    expect(f.responses.at(-1)).toEqual({ type: 5, data: { flags: 64 } });
+    expect(review.content).toContain('git status');
+    const confirm = await f.click(review, 'Allow always…');
+    expect(confirm.content).toContain('git status');
+    expect(f.host.services.answerOpenCodePermission).not.toHaveBeenCalled();
+    const result = await f.click(confirm, 'Confirm always allow');
+    expect(result.content).toContain('Allowed always');
+    expect(f.host.services.answerOpenCodePermission).toHaveBeenCalledWith(
+      's1',
+      permission,
+      'always',
+      expect.any(Function)
+    );
+  });
+
+  it('refuses a superseded OpenCode permission from an earlier Discord panel', async () => {
+    const f = await fixture();
+    f.sessions[0].mode = 'opencode';
+    f.sessions[0].pending = true;
+    const pending = {
+      id: 'screen-1',
+      revision: 'r1',
+      kind: 'permission' as const,
+      text: 'Permission required',
+      options: [],
+      terminalOnly: true,
+    };
+    f.setQuestion(pending);
+    f.host.services.openCodePermission = vi.fn(async () => ({
+      id: 'per_request',
+      revision: 'proof',
+      permission: 'bash',
+      patterns: ['git status'],
+      always: [],
+    }));
+    f.host.services.answerOpenCodePermission = vi.fn(async () => true);
+    await f.ui.poll();
+    const review = await f.click(f.findCard(), 'Permission');
+    f.setQuestion({ ...pending, revision: 'r2' });
+    const answer = await f.click(review, 'Allow once');
+    expect(answer.content).toContain('permission changed');
+    expect(f.host.services.answerOpenCodePermission).not.toHaveBeenCalled();
+  });
+
   it('offers the OpenCode agents in the linked session settings', async () => {
     const f = await fixture();
     f.sessions[0].mode = 'opencode';
