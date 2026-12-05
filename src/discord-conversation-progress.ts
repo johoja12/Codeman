@@ -16,7 +16,7 @@ export interface DiscordConversationProgress {
   verbose?: boolean;
   streamOff?: boolean;
 }
-const validCursor = (v: unknown) => typeof v === 'string' && v.length <= 200 && /^[A-Za-z0-9:-]+$/.test(v);
+const validCursor = (v: unknown) => typeof v === 'string' && v.length <= 200 && /^[A-Za-z0-9:_-]+$/.test(v);
 export class DiscordConversationProgressStore {
   private entries = new Map<string, DiscordConversationProgress>();
   private loaded?: Promise<void>;
